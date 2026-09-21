@@ -61,16 +61,27 @@ The first trailing row reproduces the column totals exactly. The second is the *
 - `164 × 38 = 6232` ✅
 - `459 × 75 = 34425` ✅
 
-**This is significant beyond data cleaning.** It tells us the client already computes contact hours as *session length × number of participants* — which answers SD-15's open question about the intended definition. But the calculation is performed on the **aggregates** (Σparticipants × Σhours) rather than per session (Σ of participantsᵢ × hoursᵢ), which is arithmetically wrong and inflates the figure by roughly 3×:
+**This is significant beyond data cleaning.** It tells us the client already computes contact hours as *session length × number of participants* — which answers SD-15's open question about the intended definition. But the calculation is performed on the **aggregates** (Σparticipants × Σhours) rather than per session (Σ of participantsᵢ × hoursᵢ), which is arithmetically wrong. Because `Σp × Σh = n²·p̄·h̄` while the correct `Σ(pᵢ×hᵢ) ≈ n·p̄·h̄`, **the error inflates the result by a factor equal to the number of sessions**:
 
 | Measure over the 116 usable real rows | Value |
 | --- | --- |
 | Σ participants | 1,070 |
-| Σ session hours | 212.0 |
+| Σ session hours (these 116 rows) | 212.0 |
+| Σ session hours (all 118 real rows) | **214.0** |
 | **Σ (participants × hours) — correct per-session method** | **1,978.5** |
-| Σparticipants × Σhours — the sheet's method, for Feb+Mar | inflated (6,232 / 34,425 as above) |
+
+Per sheet:
+
+| Sheet | Sessions (n) | Correct Σ(pᵢ×hᵢ) | Sheet's Σp × Σh | Inflation |
+| --- | --- | --- | --- | --- |
+| Feb 25 | 19 | 328.0 | 6,232 | **19.0×** |
+| Mar 25 | 45 | 748.0 | 34,425 | **46.0×** |
+| April 25 | 54 | 902.5 | *(not computed on the sheet)* | 50.0× if applied |
+| **Total** | **118** | **1,978.5** | — | — |
 
 This should be raised with Megan directly (Q4): the dashboard should reproduce her *intent* but not her *formula*.
+
+> **Read the two hours figures carefully.** 116 of the 118 real rows have both fields populated; the other two are covered by Q-10 below. **214.0** is the total *delivered session hours* for the period; **212.0** is the subset used for the contact-hours calculation. A dashboard period total should use 214.0. And because those two sessions contribute **zero** contact hours, **1,978.5 is a floor, not an exact total**.
 
 **Pattern:** systemic for the two manually-maintained sheets, absent from the clean April export. Detection must be by predicate (no simulation date), **not** by row position.
 
@@ -127,6 +138,7 @@ Grain: **one row per simulation session.** Learner counts come from `Number of P
 | Q-6 | **`Manikin Used` has spelling/case variants of one another**: `SimMan 16- Light` (missing space), `SImMan 15 - Light` (capital I), `Super Tory` vs `Super Tory,Victoria 1/2` | ~6 | **Systemic** — needs a lookup |
 | Q-7 | **`Operator/Sim Tech` is comma-delimited multi-value** (up to 3 operators). Names are `First Last`, so comma-splitting is safe here | 32 | **Systemic** by design |
 | Q-8 | `Simulation Branch` is `Academic` on every real row — no variance | 118 | **Systemic** |
+| Q-10 | **`Number of Participants` blank on 2 genuine dated sessions** (`Mar 25` r15 — which also has blank hours — and `April 25` r37, a 2-hour session). These contribute 0 contact hours, so the 1,978.5 total is a floor | 2 | One-off |
 | Q-9 | `CourseNumber` blank on 17 rows — includes the 8 Athletic Training and 2 Dietetics sessions, which legitimately have no nursing course | 17 | Expected |
 
 ### 1.6 Distinct values for the key dimensions
@@ -158,13 +170,15 @@ Grain: **one row per simulation session.** Learner counts come from `Number of P
 | `(8)` | 182 | 2026-09-01 | 2026-11-20 |
 | **Total** | **1,580** | **2026-01-12** | **2026-11-20** |
 
-**Overlap check (task item 4): there is none, and there are no gaps at the window boundaries.**
+**Overlap check (task item 4): there is no overlap. Coverage looks continuous, but continuity cannot be proven from the data.**
 
 - Date windows are contiguous and mutually exclusive: Jan 12–Apr 30, May 1–Aug 28, Sep 1–Nov 20.
 - `Booking Id` intersection between every pair of files is **0**.
 - 1,580 rows carry 1,427 distinct `Booking Id`s — all duplication is *within* a file and is explained by grain (§2.2), not by re-export.
 
-The three files can therefore be appended with no dedupe step. The boundary days (Apr 30 → May 1, Aug 28 → Sep 1) are consecutive business days, so no window is missing — though the sharp drop to 73 rows for the whole summer is worth confirming as genuine low season rather than a truncated export (Q7).
+The three files can therefore be appended with **no dedupe step** — the overlap half of this is proven.
+
+The *gap* half is not, and should not be over-claimed: an export's window boundaries aren't recoverable from its contents, so a file that had been truncated early would look exactly like this. What can be said is that there is **no observable gap**: Apr 30 (Thu) → May 1 (Fri) is consecutive, and Aug 28 (Fri) → Sep 1 (Tue) leaves only Mon **Aug 31** unrepresented — plausible for the week before term, but not demonstrably a complete window. Combined with the drop to just 73 rows across the whole summer, the export windows should be confirmed rather than assumed (Q7).
 
 **Two caveats:**
 - **11 rows are dated after today (2026-09-21)**, running to 2026-11-20 — these are *future scheduled* bookings carrying 11.0 attendee-hours. "Learners served" and "contact hours delivered" must exclude them, or the dashboard reports activity that has not happened.
@@ -270,7 +284,7 @@ The 224 rows with **no** separator are not failures — they are activities with
 
 | # | Finding | Rows | Pattern |
 | --- | --- | --- | --- |
-| B-1 | **Administrative blocks booked as bookings**: `MLK - Center Closed` (1,440 min), `Spring Btreak` (7,200 min = 5 days, also a typo), `Time off` ×2 (1,440 min each). All have blank `Customer Name`. **Must be excluded** from learner counts and contact hours — they alone would add 186 spurious hours | 4 | **Systemic** |
+| B-1 | **Administrative blocks booked as bookings**: `MLK - Center Closed` (1,440 min), `Spring Btreak` (7,200 min = 5 days, also a typo), `Time off` ×2 (1,440 min each). All have blank `Customer Name`. **Must be excluded** from learner counts and contact hours — these 4 rows alone would add **192.0 spurious hours** (216.0 if `DISASTER SIM` is also a block, B-11) | 4 | **Systemic** |
 | B-2 | `NURS 313` (305) vs `NURS313` (5) — inconsistent spacing splits one course into two | 5 | **Systemic** |
 | B-3 | `TEST        VR: 1st Semester Scenarios` — a test booking with padded whitespace | 1 | One-off |
 | B-11 | `DISASTER SIM` at 1,440 min with blank customer — likely an all-day event block rather than a bookable session; confirm with Megan | 1 | One-off |
@@ -381,7 +395,7 @@ This needs to be raised with Megan before the star schema is fixed (Q8, Q9).
 | U-1 | **`Campus` 100% blank; `Cohort` 93.6% blank** (§3.4) | 4,074 / 3,814 | **Systemic** |
 | U-2 | **`Facilitator` uses `-` as a null placeholder** on **3,298 rows (81%)** — the column is never technically blank, so a naive `IS BLANK` test finds nothing and `-` becomes the largest "facilitator" in any visual. Must be mapped to null on import | 3,298 | **Systemic** |
 | U-3 | **`Quiz Score` is `0%` on 2,648 rows (65%)**, with `100%` the next most common (511). A two-thirds genuine-zero rate is implausible; `0%` almost certainly means "no quiz in this scenario" rather than a scored zero. **Averaging as-is would understate performance badly.** Needs confirmation (Q10) | 2,648 | **Systemic** |
-| U-4 | **Near-duplicate scenario names.** `<patient> - Post-op Pain Management` (183) and `<patient> - Postoperative Pain Management` (168) are almost certainly the same scenario renamed mid-period — they would appear as two rows in any scenario breakdown. Separately, 3 scenario names contain a **double space** after the patient name | 351 | **Systemic** |
+| U-4 | **Near-duplicate scenario names.** `Stacey Jones  - Post-op Pain Management` (183) and `Stacey Jones  - Postoperative Pain Management` (168) are almost certainly the same scenario renamed mid-period — they would appear as two rows in any scenario breakdown. Separately, 3 scenario names contain a **double space** after the patient name (`Stacey Jones  -` ×2, `Santiago Ramos  -`). These are UbiSim's own fictional scenario characters, not real people, so the literal strings are given here to make the finding actionable | 351 | **Systemic** |
 | U-5 | **Very short sessions.** 44 rows under 30 seconds, 105 under 1 minute, 383 under 5 minutes (median session is 12.6 min). These look like aborted or mis-launched sessions, not training. Including them inflates the session count and understates average duration | 383 | **Systemic** |
 | U-6 | **One implausibly long session** at 155 minutes (next longest 106 min) — probably a headset left running | 1 | One-off |
 | U-7 | No blank values in any column other than `Campus`/`Cohort`; `Duration` parses 4,074/4,074 | — | Clean |
@@ -456,7 +470,7 @@ Because Qualtrics carries no learner identifier, **an unduplicated "learners ser
 
 **Metric definitions**
 
-- **Q4 — Contact-hours formula.** The Feb/Mar subtotal rows compute `Σparticipants × Σhours` (`164 × 38`, `459 × 75`). This confirms the intended definition is *length × participants*, but the aggregate-level calculation overstates the result by roughly 3× versus the correct per-session `Σ(participantsᵢ × hoursᵢ)` (1,978.5 hours). Confirm we should implement the per-session method — and whether any previously reported figures used the aggregate one.
+- **Q4 — Contact-hours formula.** The Feb/Mar subtotal rows compute `Σparticipants × Σhours` (`164 × 38`, `459 × 75`). This confirms the intended definition is *length × participants*, but the aggregate-level calculation overstates the result **by a factor equal to the session count** — 19× for Feb (6,232 vs. a correct 328.0) and 46× for Mar (34,425 vs. 748.0) — versus the correct per-session `Σ(participantsᵢ × hoursᵢ)`, which totals 1,978.5 hours across all three months. Confirm we should implement the per-session method — and whether any previously reported figures used the aggregate one.
 - **Q10 — `Quiz Score = 0%`.** 65% of UbiSim rows show `0%`. Does this mean "scenario has no quiz" (→ exclude from averages) or a genuine score of zero (→ include)? The answer changes every performance visual.
 - **Q11 — VR system of record.** Should VR contact hours come from UbiSim (actual headset time) or Bookings (scheduled slot time)? They cannot both be summed (§4.3).
 - **Q12 — Future bookings.** 11 Bookings rows are scheduled after today. Confirm that "learners served" and "contact hours" count only *delivered* activity.
