@@ -1,8 +1,8 @@
-# SD-15: Data Source Inventory & Field Mapping
+# Data Source Inventory & Field Mapping
 
 **Status:** In progress — Qualtrics and Bookings-export (Usage By Month) sources reviewed. Bookings API/live export and UbiSim are still blocked/pending.
 
-**Related tickets:** SD-15 (this doc), SD-4 (Qualtrics access spike), SD-5 (Bookings access spike), SD-6 (UbiSim access spike), SD-16 (target schema design)
+**Related tickets:** SD-4 (Qualtrics access spike), SD-5 (Bookings access spike), SD-6 (UbiSim access spike), SD-16 (target schema design)
 
 ## 1. Qualtrics — "Sim Setup Info" survey (Qualtrics_RAW_Data.xlsx)
 
