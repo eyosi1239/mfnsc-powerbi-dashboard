@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------
+# Raw source data — NEVER commit.
+#
+# The sample exports contain real student PII: names, email addresses,
+# phone numbers, and free-text custom-field answers. They are shared
+# with us for analysis only and must not reach the remote.
+#
+# Findings derived from these files belong in docs/, with identifiers
+# replaced by placeholders.
+# ---------------------------------------------------------------------
+Sample source/
+sample_source/
+sample-source/
+
+# Belt-and-braces: raw tabular/export formats anywhere in the repo.
+# If you ever need to commit a legitimate small lookup table, override
+# deliberately with:  git add -f <path>
+*.csv
+*.tsv
+*.xlsx
+*.xlsm
+*.xls
+
+# ---------------------------------------------------------------------
+# OS / editor noise
+# ---------------------------------------------------------------------
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/
+
+# ---------------------------------------------------------------------
+# Power BI / Excel working files
+# ---------------------------------------------------------------------
+~$*
+*.pbix.tmp
