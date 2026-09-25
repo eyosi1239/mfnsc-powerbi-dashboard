@@ -61,27 +61,23 @@ The first trailing row reproduces the column totals exactly. The second is the *
 - `164 × 38 = 6232` ✅
 - `459 × 75 = 34425` ✅
 
-**This is significant beyond data cleaning.** It tells us the client already computes contact hours as *session length × number of participants* — which answers SD-15's open question about the intended definition. But the calculation is performed on the **aggregates** (Σparticipants × Σhours) rather than per session (Σ of participantsᵢ × hoursᵢ), which is arithmetically wrong and inflates the result by **one to two orders of magnitude**.
-
-The mechanism: `Σp × Σh` sums every participant count against every *other* session's hours, so it scales with `n²` while the correct `Σ(pᵢ×hᵢ)` scales with `n`. The exact ratio is `n / (1 + cov(p,h) / (p̄·h̄))` — it approaches the session count `n` only when participants and hours are uncorrelated, and is **not** equal to it in general. Measured per sheet below: Feb lands exactly on `n`, but Mar (46.0 vs. n=45) and April (50.0 vs. n=54) do not.
+**These trailing summary rows are not session data and must be excluded when parsing.** Their `Σhours × Σparticipants` value is a separate summary metric (confirmed in the client meeting on 2026-09-23), not contact hours, so it should not be compared with the per-session contact-hours figures below.
 
 | Measure over the 116 usable real rows | Value |
 | --- | --- |
 | Σ participants | 1,070 |
 | Σ session hours (these 116 rows) | 212.0 |
 | Σ session hours (all 118 real rows) | **214.0** |
-| **Σ (participants × hours) — correct per-session method** | **1,978.5** |
+| **Σ (participants × hours) — per-session contact hours** | **1,978.5** |
 
-Per sheet:
+Per sheet, our computed per-session contact hours:
 
-| Sheet | Sessions (n) | Correct Σ(pᵢ×hᵢ) | Sheet's Σp × Σh | Measured inflation |
-| --- | --- | --- | --- | --- |
-| Feb 25 | 19 | 328.0 | 6,232 | **19.00×** *(= n, coincidentally)* |
-| Mar 25 | 45 | 748.0 | 34,425 | **46.02×** *(n = 45)* |
-| April 25 | 54 | 902.5 | *(not computed on the sheet)* | 50.02× if applied *(n = 54)* |
-| **Total** | **118** | **1,978.5** | — | — |
-
-This should be raised with Megan directly (Q4): the dashboard should reproduce her *intent* but not her *formula*.
+| Sheet | Sessions (n) | Σ(pᵢ×hᵢ) |
+| --- | --- | --- |
+| Feb 25 | 19 | 328.0 |
+| Mar 25 | 45 | 748.0 |
+| April 25 | 54 | 902.5 |
+| **Total** | **118** | **1,978.5** |
 
 > **Read the two hours figures carefully.** 116 of the 118 real rows have both fields populated; the other two are covered by Q-10 below. **214.0** is the total *delivered session hours* for the period; **212.0** is the subset used for the contact-hours calculation. A dashboard period total should use 214.0. The two sessions with a missing participant count are **excluded** from the 1,978.5, not counted as zero — their true contact hours are unknown, not nil. **1,978.5 is therefore a floor, not an exact total.**
 
@@ -472,7 +468,7 @@ Because Qualtrics carries no learner identifier, **an unduplicated "learners ser
 
 **Metric definitions**
 
-- **Q4 — Contact-hours formula.** The Feb/Mar subtotal rows compute `Σparticipants × Σhours` (`164 × 38`, `459 × 75`). This confirms the intended definition is *length × participants*, but the aggregate-level calculation overstates the result by **one to two orders of magnitude** — 19.0× for Feb (6,232 vs. a correct 328.0) and 46.0× for Mar (34,425 vs. 748.0) — versus the correct per-session `Σ(participantsᵢ × hoursᵢ)`, which totals 1,978.5 hours across all three months. Confirm we should implement the per-session method — and whether any previously reported figures used the aggregate one.
+- **Q4 — Contact-hours formula.** The Feb/Mar trailing rows hold `Σparticipants × Σhours` (`164 × 38`, `459 × 75`), which the client confirmed on 2026-09-23 is a separate summary metric, not contact hours. Our per-session `Σ(participantsᵢ × hoursᵢ)` gives 328.0 hours for Feb, 748.0 for Mar and 1,978.5 across all three months. Confirm we should implement the per-session method.
 - **Q10 — `Quiz Score = 0%`.** 65% of UbiSim rows show `0%`. Does this mean "scenario has no quiz" (→ exclude from averages) or a genuine score of zero (→ include)? The answer changes every performance visual.
 - **Q11 — VR system of record.** Should VR contact hours come from UbiSim (actual headset time) or Bookings (scheduled slot time)? They cannot both be summed (§4.3).
 - **Q12 — Future bookings.** 11 Bookings rows are scheduled after today. Confirm that "learners served" and "contact hours" count only *delivered* activity.
