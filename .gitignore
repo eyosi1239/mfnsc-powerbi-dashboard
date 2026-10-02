@@ -40,3 +40,6 @@ desktop.ini
 # ---------------------------------------------------------------------
 ~$*
 *.pbix.tmp
+
+# Local reference notes
+docs/bookings-power-query.md
