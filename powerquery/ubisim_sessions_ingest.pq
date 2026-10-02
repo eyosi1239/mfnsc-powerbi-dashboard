@@ -6,7 +6,7 @@
 let
 
     // TODO: make SourceFilePath a parameter.
-    SourceFilePath = "C:\Data\MFNSC\sessions-done.csv",
+    SourceFilePath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source/sessions-done (4).csv",
     Source = Csv.Document(
         File.Contents(SourceFilePath),
         [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]
