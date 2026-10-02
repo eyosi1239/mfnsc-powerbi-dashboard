@@ -1,22 +1,32 @@
 // SD-17: Qualtrics "Sim Setup Info" ingest + transform.
-// Some month sheets (e.g. April 25) have 17 extra Qualtrics metadata columns,
+// Some monthly CSVs (e.g. April 25) have 17 extra Qualtrics metadata columns,
 // so columns are matched by header name, not position.
 // SchemaRenameMap and FinalColumnOrder are placeholders until SD-16 is final.
 
 let
 
-    // TODO: make SourceFilePath a parameter.
-    SourceFilePath = "C:\Data\MFNSC\Qualtrics_RAW_Data.xlsx",
-    Source = Excel.Workbook(File.Contents(SourceFilePath), null, true),
+    SourceFolderPath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source",
+    Source = Folder.Files(SourceFolderPath),
 
-    SheetsOnly = Table.SelectRows(Source, each [Item] <> null and [Kind] = "Sheet"),
-
-    PromoteEachSheet = Table.AddColumn(SheetsOnly, "PromotedData", each
-        Table.PromoteHeaders([Data], [PromoteAllScalars = true])
+    QualtricsFiles = Table.SelectRows(Source, each
+        Text.StartsWith([Name], "Qualtrics RAW Data", Comparer.OrdinalIgnoreCase)
+        and Text.Lower([Extension]) = ".csv"
     ),
 
-    // Future months exist as header-only sheets.
-    NonEmptySheetsOnly = Table.SelectRows(PromoteEachSheet, each
+    PromoteEachFile = Table.AddColumn(QualtricsFiles, "PromotedData", each
+        Table.PromoteHeaders(
+            Csv.Document([Content], [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+            [PromoteAllScalars = true]
+        )
+    ),
+
+    // "Qualtrics RAW Data(Mar 25).csv" -> "Mar 25".
+    WithMonth = Table.AddColumn(PromoteEachFile, "MonthLabel", each
+        Text.BetweenDelimiters([Name], "(", ")"), type text
+    ),
+
+    // Skip header-only monthly exports.
+    NonEmptyFilesOnly = Table.SelectRows(WithMonth, each
         Table.RowCount([PromotedData]) > 0
     ),
 
@@ -29,22 +39,22 @@ let
     },
 
     SchemaRenameMap = {
-        {"Enter the date of the simulation", "SessionDate"},
+        {"Enter the date of the simulation:", "SessionDate"},
         {"Simulation Branch", "SimulationBranch"},
-        {"Operator/Sim Tech (Selected Choice / Other)", "OperatorSimTech"},
-        {"Start time of pre-brief/session", "SessionStartTime"},
-        {"Scheduled total length of session in center, incl. pre-brief/sim/debrief (Hours)", "ScheduledHours"},
-        {"Simulation Room Number", "SimulationRoomNumber"},
+        {"Operator/Sim Tech: - Selected Choice", "OperatorSimTech"},
+        {"Start time of pre-brief/session.", "SessionStartTime"},
+        {"Scheduled total length of session in center, including pre-brief, simulation, and debrief (hours): - Hours", "ScheduledHours"},
+        {"Simulation Room Number:", "SimulationRoomNumber"},
         {"Manikin Used", "ManikinUsed"},
-        {"Number of Participants", "NumberOfParticipants"},
-        {"Department (Selected Choice / Other)", "Department"},
-        {"Nursing Course Number (Selected Choice / OTHER)", "NursingCourseNumber"},
-        {"Learner Types (Selected Choice / Other)", "LearnerTypes"}
+        {"Number of Participants:", "NumberOfParticipants"},
+        {"Department - Selected Choice", "Department"},
+        {"Nursing Course Number - Selected Choice", "NursingCourseNumber"},
+        {"Learner Types: - Selected Choice", "LearnerTypes"}
     },
 
     KeepColumns = List.Transform(SchemaRenameMap, each _{0}),
 
-    TransformSheet = (sheetName as text, tbl as table) as table =>
+    TransformFile = (monthLabel as text, tbl as table) as table =>
         let
             presentColumns = Table.ColumnNames(tbl),
 
@@ -54,15 +64,15 @@ let
             // UseNull keeps columns aligned in Table.Combine when a month is missing a question.
             surveyColumnsOnly = Table.SelectColumns(withoutMetadata, KeepColumns, MissingField.UseNull),
 
-            tagged = Table.AddColumn(surveyColumnsOnly, "Source Month", each sheetName, type text)
+            tagged = Table.AddColumn(surveyColumnsOnly, "Source Month", each monthLabel, type text)
         in
             tagged,
 
-    TransformedSheets = Table.AddColumn(NonEmptySheetsOnly, "TransformedData", each
-        TransformSheet([Name], [PromotedData])
+    TransformedFiles = Table.AddColumn(NonEmptyFilesOnly, "TransformedData", each
+        TransformFile([MonthLabel], [PromotedData])
     ),
 
-    AllMonthsCombined = Table.Combine(TransformedSheets[TransformedData]),
+    AllMonthsCombined = Table.Combine(TransformedFiles[TransformedData], KeepColumns & {"Source Month"}),
 
     Renamed = Table.RenameColumns(AllMonthsCombined, SchemaRenameMap, MissingField.Ignore),
 
