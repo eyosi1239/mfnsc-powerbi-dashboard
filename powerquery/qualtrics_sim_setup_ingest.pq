@@ -5,20 +5,26 @@
 
 let
 
-    SourceFolderPath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source",
-    Source = Folder.Files(SourceFolderPath),
+    SiteUrl = "https://mnscu-my.sharepoint.com/personal/hj5513iy_go_minnstate_edu",
+    FolderPath = "https://mnscu-my.sharepoint.com/personal/hj5513iy_go_minnstate_edu/Documents/Sim Dashboard/Sim Data Exports Test/Qualtrics Export/",
 
-    QualtricsFiles = Table.SelectRows(Source, each
+    SharePointFiles = SharePoint.Files(SiteUrl, [ApiVersion = 15]),
+
+    QualtricsFiles = Table.SelectRows(SharePointFiles, each
         Text.StartsWith([Name], "Qualtrics RAW Data", Comparer.OrdinalIgnoreCase)
-        and Text.Lower([Extension]) = ".csv"
-    ),
+        and List.Contains({".csv", ".xlsx"}, Text.Lower([Extension]))
+        and Text.Contains([Folder Path], "Qualtrics Export", Comparer.OrdinalIgnoreCase)
+),
 
-    PromoteEachFile = Table.AddColumn(QualtricsFiles, "PromotedData", each
+PromoteEachFile = Table.AddColumn(QualtricsFiles, "PromotedData", each
+    if Text.Lower([Extension]) = ".xlsx" then
+        Excel.Workbook([Content], true){0}[Data]
+    else
         Table.PromoteHeaders(
             Csv.Document([Content], [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
             [PromoteAllScalars = true]
         )
-    ),
+),
 
     // "Qualtrics RAW Data(Mar 25).csv" -> "Mar 25".
     WithMonth = Table.AddColumn(PromoteEachFile, "MonthLabel", each
