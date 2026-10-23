@@ -1,44 +1,66 @@
 // SD-17: Qualtrics "Sim Setup Info" ingest + transform.
-// Some monthly CSVs (e.g. April 25) have 17 extra Qualtrics metadata columns,
+// Some monthly exports (e.g. April 25) have 17 extra Qualtrics metadata columns,
 // so columns are matched by header name, not position.
+// Handles both .csv (one file per month) and .xlsx (one sheet per month).
 // SchemaRenameMap and FinalColumnOrder are placeholders until SD-16 is final.
 
 let
-    // Local Path for data Qualtrics data source. This is a temporary workaround until sharepoint is set up and verified to work with PowerBI.
-    SourceFolderPath = "C:\Users\nils_\OneDrive\Desktop\Sim Data Exports Test\Qualtrics Export",
-    Source = Folder.Files(SourceFolderPath),
+    // SharePoint source. Swap for Folder.Files(<local path>) when testing locally.
+    SiteUrl = "https://mnscu-my.sharepoint.com/personal/hj5513iy_go_minnstate_edu",
 
-    QualtricsFiles = Table.SelectRows(Source, each
+    SharePointFiles = SharePoint.Files(SiteUrl, [ApiVersion = 15]),
+
+    QualtricsFiles = Table.SelectRows(SharePointFiles, each
         Text.StartsWith([Name], "Qualtrics RAW Data", Comparer.OrdinalIgnoreCase)
-        and Text.Lower([Extension]) = ".csv"
+        and List.Contains({".csv", ".xlsx"}, Text.Lower([Extension]))
+        and Text.Contains([Folder Path], "Qualtrics Export", Comparer.OrdinalIgnoreCase)
     ),
 
-    PromoteEachFile = Table.AddColumn(QualtricsFiles, "PromotedData", each
-        Table.PromoteHeaders(
-            Csv.Document([Content], [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-            [PromoteAllScalars = true]
-        )
+    // One row per month: each sheet in an .xlsx, or the single table in a .csv.
+    ReadEachFile = Table.AddColumn(QualtricsFiles, "Sheets", each
+        if Text.Lower([Extension]) = ".xlsx" then
+            let
+                wb = Excel.Workbook([Content], true),
+                sheets = Table.SelectRows(wb, each
+                    [Kind] = "Sheet" and not Text.StartsWith([Name], "Query", Comparer.OrdinalIgnoreCase))
+            in
+                Table.RenameColumns(
+                    Table.SelectColumns(sheets, {"Name", "Data"}),
+                    {{"Name", "MonthLabel"}, {"Data", "PromotedData"}})
+        else
+            // "Qualtrics RAW Data(Mar 25).csv" -> "Mar 25".
+            #table(
+                {"MonthLabel", "PromotedData"},
+                {{
+                    Text.BetweenDelimiters([Name], "(", ")"),
+                    Table.PromoteHeaders(
+                        Csv.Document([Content], [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+                        [PromoteAllScalars = true])
+                }}
+            )
     ),
 
-    // "Qualtrics RAW Data(Mar 25).csv" -> "Mar 25".
-    WithMonth = Table.AddColumn(PromoteEachFile, "MonthLabel", each
-        Text.BetweenDelimiters([Name], "(", ")"), type text
+    WithMonth = Table.ExpandTableColumn(
+        Table.SelectColumns(ReadEachFile, {"Sheets"}),
+        "Sheets", {"MonthLabel", "PromotedData"}
     ),
 
-    // Skip header-only monthly exports.
+    // Skip header-only monthly exports (e.g. empty sheets).
     NonEmptyFilesOnly = Table.SelectRows(WithMonth, each
         Table.RowCount([PromotedData]) > 0
     ),
 
+    // "Response ID" is intentionally NOT listed here: it becomes SourceRecordId.
     QualtricsMetadataColumns = {
         "Start Date", "End Date", "Response Type", "IP Address", "Progress",
-        "Duration (in seconds)", "Finished", "Recorded Date", "Response ID",
+        "Duration (in seconds)", "Finished", "Recorded Date",
         "Recipient Last Name", "Recipient First Name", "Recipient Email",
         "External Data Reference", "Location Latitude", "Location Longitude",
         "Distribution Channel", "User Language"
     },
 
     SchemaRenameMap = {
+        {"Response ID", "SourceRecordId"},
         {"Enter the date of the simulation:", "SessionDate"},
         {"Simulation Branch", "SimulationBranch"},
         {"Operator/Sim Tech: - Selected Choice", "OperatorSimTech"},
@@ -61,7 +83,8 @@ let
             metadataColumnsPresent = List.Intersect({presentColumns, QualtricsMetadataColumns}),
             withoutMetadata = Table.RemoveColumns(tbl, metadataColumnsPresent, MissingField.Ignore),
 
-            // UseNull keeps columns aligned in Table.Combine when a month is missing a question.
+            // UseNull keeps columns aligned in Table.Combine when a month is missing a question
+            // (e.g. Feb/Mar sheets have no Response ID column).
             surveyColumnsOnly = Table.SelectColumns(withoutMetadata, KeepColumns, MissingField.UseNull),
 
             tagged = Table.AddColumn(surveyColumnsOnly, "Source Month", each monthLabel, type text)
@@ -86,14 +109,16 @@ let
         {"DurationHours", each try Number.From(_) otherwise null, type nullable number}
     ),
 
+    // "en-US" pins month/day order so text dates like 02/17/25 parse the same on any machine.
     TypedSessionDate = Table.TransformColumns(
         TypedDurationHours,
-        {"SessionDate", each try Date.From(_) otherwise null, type nullable date}
+        {"SessionDate", each try Date.From(_, "en-US") otherwise null, type nullable date}
     ),
 
     TextColumnsTrimmedAndNulled = Table.TransformColumns(
         TypedSessionDate,
         {
+            {"SourceRecordId", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"SimulationBranch", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"OperatorSimTech", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"RoomNumber", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
@@ -104,8 +129,9 @@ let
         }
     ),
 
-    // Drops any phantom rows that are completely empty.
-    // Real sessions with an unreadable date are kept and show up with a blank DateKey.
+    // Drops empty or hand-added summary rows (e.g. subtotals at the bottom of Feb/Mar)
+    // that have no date or session details. Real sessions with an unreadable date
+    // are kept and show up with a blank DateKey.
     SessionRowsOnly = Table.SelectRows(TextColumnsTrimmedAndNulled, each not (
         [SessionDate] = null and [SimulationBranch] = null and [OperatorSimTech] = null
         and [Department] = null and [CourseNumber] = null
@@ -140,6 +166,7 @@ let
             Table.AddIndexColumn(_, "Occurrence", 1, 1, Int64.Type), type table}})[G]
     ),
 
+    // Real Response IDs win; only rows without one get a generated "H_" ID.
     FilledRecordId = Table.AddColumn(WithOccurrence, "SourceRecordIdFinal", each
         if [SourceRecordId] <> null then [SourceRecordId]
         else "H_" & [HashKey] & "-" & Text.From([Occurrence]),
@@ -151,7 +178,7 @@ let
         {{"SourceRecordIdFinal", "SourceRecordId"}}
     ),
 
-    AddSourceSystem = Table.AddColumn(SessionRowsOnly, "SourceSystem", each "Qualtrics", type text),
+    AddSourceSystem = Table.AddColumn(RecordIdCleanup, "SourceSystem", each "Qualtrics", type text),
 
     AddDateKey = Table.AddColumn(AddSourceSystem, "DateKey", each
         if [SessionDate] = null then null
@@ -160,9 +187,9 @@ let
     ),
 
     FinalColumnOrder = {
-        "SourceSystem", "DateKey", "SessionDate", "Source Month", "SimulationBranch", "OperatorSimTech",
-        "SessionStartTime", "DurationHours", "RoomNumber", "ManikinUsed",
-        "ParticipantCount", "Department", "CourseNumber", "LearnerType"
+        "SourceSystem", "SourceRecordId", "DateKey", "SessionDate", "Source Month",
+        "SimulationBranch", "OperatorSimTech", "SessionStartTime", "DurationHours",
+        "RoomNumber", "ManikinUsed", "ParticipantCount", "Department", "CourseNumber", "LearnerType"
     },
 
     FinalOutput = Table.ReorderColumns(AddDateKey, FinalColumnOrder)
