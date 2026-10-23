@@ -5,7 +5,7 @@
 
 let
     // Local Path for data Qualtrics data source. This is a temporary workaround until sharepoint is set up and verified to work with PowerBI.
-    SourceFolderPath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source",
+    SourceFolderPath = "C:\Users\nils_\OneDrive\Desktop\Sim Data Exports Test\Qualtrics Export",
     Source = Folder.Files(SourceFolderPath),
 
     QualtricsFiles = Table.SelectRows(Source, each
@@ -104,12 +104,52 @@ let
         }
     ),
 
-    // Drops the hand-added subtotal rows at the bottom of Feb/Mar (no date or session details).
+    // Drops any phantom rows that are completely empty.
     // Real sessions with an unreadable date are kept and show up with a blank DateKey.
     SessionRowsOnly = Table.SelectRows(TextColumnsTrimmedAndNulled, each not (
         [SessionDate] = null and [SimulationBranch] = null and [OperatorSimTech] = null
         and [Department] = null and [CourseNumber] = null
     )),
+
+    // Fallback ID for rows with no Qualtrics Response ID (e.g. Feb/Mar sheets).
+    // Hashes the session's identifying fields into a short code. Not cryptographic.
+    ToKeyText = (v as any) as text => if v = null then "" else Text.From(v),
+
+    SimpleHash = (s as text) as number =>
+        List.Accumulate(
+            Text.ToList(s), 5381,
+            (h, c) => Number.Mod(h * 33 + Character.ToNumber(c), 4294967296)
+        ),
+
+    WithHashKey = Table.AddColumn(SessionRowsOnly, "HashKey", each
+        Number.ToText(
+            SimpleHash(
+                Text.Combine(List.Transform(
+                    {[Source Month], [SessionDate], [SessionStartTime], [RoomNumber], [OperatorSimTech],
+                     [ManikinUsed], [Department], [CourseNumber], [ParticipantCount]},
+                    ToKeyText
+                ), "|")
+            ),
+            "X8"
+        ), type text
+    ),
+
+    // Numbers identical rows 1, 2, 3... within each hash so IDs can never collide.
+    WithOccurrence = Table.Combine(
+        Table.Group(WithHashKey, {"HashKey"}, {{"G", each
+            Table.AddIndexColumn(_, "Occurrence", 1, 1, Int64.Type), type table}})[G]
+    ),
+
+    FilledRecordId = Table.AddColumn(WithOccurrence, "SourceRecordIdFinal", each
+        if [SourceRecordId] <> null then [SourceRecordId]
+        else "H_" & [HashKey] & "-" & Text.From([Occurrence]),
+        type text
+    ),
+
+    RecordIdCleanup = Table.RenameColumns(
+        Table.RemoveColumns(FilledRecordId, {"SourceRecordId", "HashKey", "Occurrence"}),
+        {{"SourceRecordIdFinal", "SourceRecordId"}}
+    ),
 
     AddSourceSystem = Table.AddColumn(SessionRowsOnly, "SourceSystem", each "Qualtrics", type text),
 
