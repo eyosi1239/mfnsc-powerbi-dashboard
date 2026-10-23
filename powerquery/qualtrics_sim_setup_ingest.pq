@@ -4,7 +4,7 @@
 // SchemaRenameMap and FinalColumnOrder are placeholders until SD-16 is final.
 
 let
-
+    // Local Path for data Qualtrics data source. This is a temporary workaround until sharepoint is set up and verified to work with PowerBI.
     SourceFolderPath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source",
     Source = Folder.Files(SourceFolderPath),
 
@@ -43,13 +43,13 @@ let
         {"Simulation Branch", "SimulationBranch"},
         {"Operator/Sim Tech: - Selected Choice", "OperatorSimTech"},
         {"Start time of pre-brief/session.", "SessionStartTime"},
-        {"Scheduled total length of session in center, including pre-brief, simulation, and debrief (hours): - Hours", "ScheduledHours"},
-        {"Simulation Room Number:", "SimulationRoomNumber"},
+        {"Scheduled total length of session in center, including pre-brief, simulation, and debrief (hours): - Hours", "DurationHours"},
+        {"Simulation Room Number:", "RoomNumber"},
         {"Manikin Used", "ManikinUsed"},
-        {"Number of Participants:", "NumberOfParticipants"},
+        {"Number of Participants:", "ParticipantCount"},
         {"Department - Selected Choice", "Department"},
-        {"Nursing Course Number - Selected Choice", "NursingCourseNumber"},
-        {"Learner Types: - Selected Choice", "LearnerTypes"}
+        {"Nursing Course Number - Selected Choice", "CourseNumber"},
+        {"Learner Types: - Selected Choice", "LearnerType"}
     },
 
     KeepColumns = List.Transform(SchemaRenameMap, each _{0}),
@@ -76,18 +76,18 @@ let
 
     Renamed = Table.RenameColumns(AllMonthsCombined, SchemaRenameMap, MissingField.Ignore),
 
-    TypedNumberOfParticipants = Table.TransformColumns(
+    TypedParticipantCount = Table.TransformColumns(
         Renamed,
-        {"NumberOfParticipants", each try Number.From(_) otherwise null, type nullable number}
+        {"ParticipantCount", each try Number.From(_) otherwise null, type nullable number}
     ),
 
-    TypedScheduledHours = Table.TransformColumns(
-        TypedNumberOfParticipants,
-        {"ScheduledHours", each try Number.From(_) otherwise null, type nullable number}
+    TypedDurationHours = Table.TransformColumns(
+        TypedParticipantCount,
+        {"DurationHours", each try Number.From(_) otherwise null, type nullable number}
     ),
 
     TypedSessionDate = Table.TransformColumns(
-        TypedScheduledHours,
+        TypedDurationHours,
         {"SessionDate", each try Date.From(_) otherwise null, type nullable date}
     ),
 
@@ -96,11 +96,11 @@ let
         {
             {"SimulationBranch", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"OperatorSimTech", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
-            {"SimulationRoomNumber", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
+            {"RoomNumber", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"ManikinUsed", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"Department", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
-            {"NursingCourseNumber", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
-            {"LearnerTypes", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text}
+            {"CourseNumber", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
+            {"LearnerType", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text}
         }
     ),
 
@@ -108,18 +108,21 @@ let
     // Real sessions with an unreadable date are kept and show up with a blank DateKey.
     SessionRowsOnly = Table.SelectRows(TextColumnsTrimmedAndNulled, each not (
         [SessionDate] = null and [SimulationBranch] = null and [OperatorSimTech] = null
-        and [Department] = null and [NursingCourseNumber] = null
+        and [Department] = null and [CourseNumber] = null
     )),
 
-    AddDateKey = Table.AddColumn(SessionRowsOnly, "DateKey", each
-        if [SessionDate] = null then null else Date.ToText([SessionDate], "yyyyMMdd"),
-        type nullable text
+    AddSourceSystem = Table.AddColumn(SessionRowsOnly, "SourceSystem", each "Qualtrics", type text),
+
+    AddDateKey = Table.AddColumn(AddSourceSystem, "DateKey", each
+        if [SessionDate] = null then null
+        else Number.From(Date.ToText([SessionDate], "yyyyMMdd")),
+        Int64.Type
     ),
 
     FinalColumnOrder = {
-        "DateKey", "SessionDate", "Source Month", "SimulationBranch", "OperatorSimTech",
-        "SessionStartTime", "ScheduledHours", "SimulationRoomNumber", "ManikinUsed",
-        "NumberOfParticipants", "Department", "NursingCourseNumber", "LearnerTypes"
+        "SourceSystem", "DateKey", "SessionDate", "Source Month", "SimulationBranch", "OperatorSimTech",
+        "SessionStartTime", "DurationHours", "RoomNumber", "ManikinUsed",
+        "ParticipantCount", "Department", "CourseNumber", "LearnerType"
     },
 
     FinalOutput = Table.ReorderColumns(AddDateKey, FinalColumnOrder)
