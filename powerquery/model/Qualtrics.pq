@@ -1,4 +1,4 @@
-// Prototype: provenance preserved; explicit US source date parsing.
+// Direct raw SharePoint exports; provenance preserved; explicit US source date parsing.
 // SD-17: Qualtrics "Sim Setup Info" ingest + transform.
 // Some monthly CSVs (e.g. April 25) have 17 extra Qualtrics metadata columns,
 // so columns are matched by header name, not position.
@@ -6,11 +6,10 @@
 
 let
 
-    SourceFolderPath = pSourceFolder,
-    Source = PreparedFiles,
+    Source = SourceFiles,
 
     QualtricsFiles = Table.SelectRows(Source, each
-        Text.StartsWith([Name], "Qualtrics RAW Data", Comparer.OrdinalIgnoreCase)
+        [InputSource] = "Qualtrics"
         and Text.Lower([Extension]) = ".csv"
     ),
 
@@ -23,21 +22,13 @@ let
 
     // "Qualtrics RAW Data(Mar 25).csv" -> "Mar 25".
     WithMonth = Table.AddColumn(PromoteEachFile, "MonthLabel", each
-        Text.BetweenDelimiters([Name], "(", ")"), type text
+        try Text.BetweenDelimiters([Name], "(", ")") otherwise [Name], type text
     ),
 
     // Skip header-only monthly exports.
     NonEmptyFilesOnly = Table.SelectRows(WithMonth, each
         Table.RowCount([PromotedData]) > 0
     ),
-
-    QualtricsMetadataColumns = {
-        "Start Date", "End Date", "Response Type", "IP Address", "Progress",
-        "Duration (in seconds)", "Finished", "Recorded Date", "Response ID",
-        "Recipient Last Name", "Recipient First Name", "Recipient Email",
-        "External Data Reference", "Location Latitude", "Location Longitude",
-        "Distribution Channel", "User Language"
-    },
 
     SchemaRenameMap = {
         {"Enter the date of the simulation:", "SessionDate"},
@@ -53,28 +44,36 @@ let
         {"Learner Types: - Selected Choice", "LearnerTypes"}
     },
 
-    KeepColumns = List.Transform(SchemaRenameMap, each _{0}) & {"SourceRecordId", "Athletic Training Cases - Selected Choice"},
+    KeepColumns = List.Transform(SchemaRenameMap, each _{0}) & {"Athletic Training Cases - Selected Choice"},
 
-    TransformFile = (monthLabel as text, tbl as table) as table =>
+    TransformFile = (monthLabel as text, fileName as text, tbl as table) as table =>
         let
-            presentColumns = if Table.HasColumns(tbl, "SourceRecordId") then Table.ColumnNames(tbl)
-                else error "Prepared Qualtrics SourceRecordId is missing. Run prepare_prototype_inputs.py first.",
-
-            metadataColumnsPresent = List.Intersect({presentColumns, QualtricsMetadataColumns}),
-            withoutMetadata = Table.RemoveColumns(tbl, metadataColumnsPresent, MissingField.Ignore),
-
-            // UseNull keeps columns aligned in Table.Combine when a month is missing a question.
-            surveyColumnsOnly = Table.SelectColumns(withoutMetadata, KeepColumns, MissingField.UseNull),
-
-            tagged = Table.AddColumn(surveyColumnsOnly, "Source Month", each monthLabel, type text)
+            required = {"Enter the date of the simulation:",
+                "Scheduled total length of session in center, including pre-brief, simulation, and debrief (hours): - Hours",
+                "Number of Participants:", "Department - Selected Choice"},
+            checked = if Table.HasColumns(tbl, required) then tbl
+                else error Error.Record("Qualtrics headers changed",
+                    "This CSV is missing required survey questions. Upload the expected session export, then refresh.", [File = fileName]),
+            indexed = Table.AddIndexColumn(checked, "SourceRowNumber", 1, 1, Int64.Type),
+            identified = Table.AddColumn(indexed, "SourceRecordId", each
+                let rid = Record.FieldOrDefault(_, "Response ID", null)
+                in if rid = null or Text.Trim(rid) = ""
+                    then "row|" & fileName & "|" & Text.From([SourceRowNumber], "en-US")
+                    else "response|" & Text.Trim(rid), type text),
+            // Optional questions may be absent in older months. Keep original responses in SharePoint.
+            surveyColumnsOnly = Table.SelectColumns(identified, KeepColumns & {"SourceRecordId"}, MissingField.UseNull),
+            signature = Table.AddColumn(surveyColumnsOnly, "RowSignature", each
+                Text.FromBinary(Json.FromValue(Record.ToList(Record.SelectFields(_, KeepColumns)))), type text),
+            provenance = Table.AddColumn(signature, "SourceFile", each fileName, type text),
+            tagged = Table.AddColumn(provenance, "Source Month", each monthLabel, type text)
         in
             tagged,
 
     TransformedFiles = Table.AddColumn(NonEmptyFilesOnly, "TransformedData", each
-        TransformFile([MonthLabel], [PromotedData])
+        TransformFile([MonthLabel], [Name], [PromotedData])
     ),
 
-    AllMonthsCombined = Table.Combine(TransformedFiles[TransformedData], KeepColumns & {"Source Month"}),
+    AllMonthsCombined = Table.Combine(TransformedFiles[TransformedData], KeepColumns & {"SourceRecordId", "RowSignature", "SourceFile", "Source Month"}),
 
     Renamed = Table.RenameColumns(AllMonthsCombined, SchemaRenameMap, MissingField.Ignore),
 
@@ -113,7 +112,22 @@ let
         and [Department] = null and [NursingCourseNumber] = null
     )),
 
-    AddDateKey = Table.AddColumn(SessionRowsOnly, "DateKey", each
+    ResponseIds = Table.SelectRows(SessionRowsOnly, each Text.StartsWith([SourceRecordId], "response|")),
+    DuplicateResponses = Table.SelectRows(Table.Group(ResponseIds, {"SourceRecordId"}, {
+        {"Rows", each Table.RowCount(_), Int64.Type}, {"Files", each List.Distinct([SourceFile]), type list}
+    }), each [Rows] > 1),
+    DuplicateContent = Table.SelectRows(Table.Group(SessionRowsOnly, {"RowSignature"}, {
+        {"Files", each List.Distinct([SourceFile]), type list}
+    }), each List.Count([Files]) > 1),
+    OverlapFiles = List.Sort(List.Distinct(List.Combine(DuplicateResponses[Files] & DuplicateContent[Files]))),
+    CheckedSessions = if Table.IsEmpty(SessionRowsOnly) then
+        error "No Qualtrics sessions found. Upload a populated session export to raw/Qualtrics, then refresh."
+        else if not List.IsEmpty(OverlapFiles) then
+            error Error.Record("Possible overlapping Qualtrics exports",
+                "Repeated response IDs or identical session records were found. Move superseded exports to archive outside raw/Qualtrics, or review the source records if both sessions are genuine, then refresh.",
+                [Files = Text.Combine(OverlapFiles, ", ")])
+        else SessionRowsOnly,
+    AddDateKey = Table.AddColumn(CheckedSessions, "DateKey", each
         if [SessionDate] = null then null else Date.ToText([SessionDate], "yyyyMMdd"),
         type nullable text
     ),
@@ -121,10 +135,10 @@ let
     FinalColumnOrder = {
         "DateKey", "SessionDate", "Source Month", "SimulationBranch", "OperatorSimTech",
         "SessionStartTime", "ScheduledHours", "SimulationRoomNumber", "ManikinUsed",
-        "NumberOfParticipants", "Department", "NursingCourseNumber", "LearnerTypes", "SourceRecordId", "Athletic Training Cases - Selected Choice"
+        "NumberOfParticipants", "Department", "NursingCourseNumber", "LearnerTypes", "SourceRecordId", "Athletic Training Cases - Selected Choice", "SourceFile"
     },
 
-    FinalOutput = Table.ReorderColumns(AddDateKey, FinalColumnOrder)
+    FinalOutput = Table.SelectColumns(AddDateKey, FinalColumnOrder)
 
 in
     FinalOutput

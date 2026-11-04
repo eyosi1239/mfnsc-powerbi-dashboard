@@ -1,28 +1,38 @@
 # MFNSC simulation-center model
 
-Review-stage integration: **Bookings supplies VR encounters and scheduled hours;
-UbiSim is validation evidence only; Qualtrics supplies anonymous group sessions.**
-Power Query refresh, DAX execution and report rendering are still unverified.
+**Bookings supplies VR encounters and scheduled hours. UbiSim is validation
+only; Qualtrics supplies group sessions without individual learner identities.**
 
-Start with [the file-by-file review guide](docs/review-bookings-model.md).
-It explains the staged files, deferred work, input preparation, relationships,
-expected sample totals and the checks required before publishing.
+The model reads raw exports directly from three SharePoint folders. Megan uploads
+new exports or replaces superseded ones, then refreshes Power BI. No Python,
+pseudonymization key, prepared files or manifest is required for that workflow.
+
+Start with [the model and refresh guide](docs/review-bookings-model.md) for the
+initial test files, folder settings, overlap errors, relationships and measures.
+Power Query refresh, DAX execution and report rendering still need runtime testing.
 
 ```text
-powerquery/model/                  maintained M queries (one implementation)
-dax/measures.dax                    headline and validation measures
-scripts/prepare_inputs.py           steward-run whitelisting/pseudonymization
-scripts/verify_prepared_release.py  integrity check before upload/refresh
-scripts/build_model_bundle.py       generates pasteable queries under output/
+SharePoint raw/Bookings, raw/Qualtrics, raw/UbiSim
+  -> SourceFiles -> source transformations -> ActivityStaging
+  -> FactActivity + dimensions -> DAX measures -> report
+
+powerquery/model/                  maintained M queries
+scripts/build_model_bundle.py      developer-only query packaging
+dax/measures.dax                   headline and validation measures
 ```
 
-Run `python3 scripts/build_model_bundle.py`. Use the generated
-`output/powerquery/IntegratedModel.pq` and its `references/` queries in Power Query.
-Generated files are reproducible and intentionally ignored. The full PBIP/report
-draft, new tests and development utilities are deferred from this review branch,
-not deleted from the original working copy.
+Developers run `python3 scripts/build_model_bundle.py` when changing the query
+code. Install the generated `output/powerquery/IntegratedModel.pq` and its eleven
+`references/` queries in Power Query. This script does not execute M, upload data,
+configure relationships, publish a report or trigger refresh. Megan never needs
+to run it. Normal data refreshes reuse the installed queries.
 
-Never commit raw exports, prepared row-level inputs, keys, caches or data-bearing
-report files. The existing `scripts/verify_bookings_output.py` is inherited from
-main and checks a historical workbook under the old policy; it is not the new
-model's acceptance test.
+Source folders are configured in the builder. The initial test cutoff remains
+**2026-10-28 00:00**, source-local, for comparison with the existing baseline.
+It is a reporting eligibility cutoff, not an automatically advancing clock or
+refresh schedule. Confirm the production cutoff/timezone policy before scheduling.
+
+Names, normalized emails and original source identifiers are no longer
+pseudonymized. Raw data stays in SharePoint; data files and generated artifacts
+stay out of Git. The separate full model/report draft and recovery backups remain
+under ignored `output/` and are not part of this review branch.
