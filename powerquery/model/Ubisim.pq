@@ -1,28 +1,29 @@
+// Prototype: learner identifiers supplied upstream; no raw identities.
 // SD-18: UbiSim "sessions-done" export ingest + transform.
-// Source of truth for VR usage. One row per session record, never collapsed: students
+// Validation evidence only. One row per session record, never collapsed: students
 // stop and restart within one scheduled slot. Columns are matched by header name, not position.
-// SchemaRenameMap and FinalColumnOrder are placeholders until SD-16 is final.
+// Source names are aligned with the saved sample; integration happens in ActivityStaging.
 
 let
 
-    // TODO: make SourceFilePath a parameter.
-    SourceFilePath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source/sessions-done (4).csv",
+    // The prepared export has a fixed name; folder is configured in the bundle.
+    Matches = Table.SelectRows(PreparedFiles, each [Name] = "sessions-done.csv"),
+    PreparedBinary = if Table.RowCount(Matches) = 1 then Matches{0}[Content]
+        else error "Exactly one prepared UbiSim export is required.",
     Source = Csv.Document(
-        File.Contents(SourceFilePath),
+        PreparedBinary,
         [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]
     ),
 
     PromotedHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
 
     SourceColumns = {
-        "User", "Role", "Email", "Scenario", "Critical Actions", "Performance Gaps", "Quiz Score",
+        "LearnerKey", "SourceRecordId", "Role", "Scenario", "Critical Actions", "Performance Gaps", "Quiz Score",
         "Campus", "Cohort", "Date", "Duration", "Attempt", "Facilitator"
     },
 
     SchemaRenameMap = {
-        {"User", "LearnerName"},
         {"Role", "ParticipantRole"},
-        {"Email", "LearnerEmail"},
         {"Scenario", "ScenarioName"},
         {"Critical Actions", "CriticalActionsCount"},
         {"Performance Gaps", "PerformanceGapsCount"},
@@ -40,9 +41,9 @@ let
     TextColumnsTrimmedAndNulled = Table.TransformColumns(
         Renamed,
         {
-            {"LearnerName", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
+            {"SourceRecordId", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"ParticipantRole", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
-            {"LearnerEmail", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
+            {"LearnerKey", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"ScenarioName", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"Campus", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
             {"Cohort", each if _ = null or Text.Trim(_) = "" then null else Text.Trim(_), type nullable text},
@@ -86,7 +87,7 @@ let
     AddSourceSystem = Table.AddColumn(AddIsLearner, "SourceSystem", each "UbiSim", type text),
 
     FinalColumnOrder = {
-        "DateKey", "SessionDate", "SessionDateTime", "SourceSystem", "LearnerName", "LearnerEmail",
+        "DateKey", "SessionDate", "SessionDateTime", "SourceSystem", "SourceRecordId", "LearnerKey",
         "ParticipantRole", "IsLearner", "ScenarioName", "AttemptNumber", "DurationHours",
         "CriticalActionsCount", "PerformanceGapsCount", "QuizScorePercent", "FacilitatorName",
         "Campus", "Cohort"

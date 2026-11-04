@@ -43,3 +43,11 @@ desktop.ini
 
 # Local reference notes
 docs/bookings-power-query.md
+
+# Generated bundles, private prepared inputs and local artifacts
+output/
+*.key
+__pycache__/
+.pbi/
+*.pbix
+*.abf

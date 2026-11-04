@@ -1,12 +1,13 @@
+// Prototype: provenance preserved; explicit US source date parsing.
 // SD-17: Qualtrics "Sim Setup Info" ingest + transform.
 // Some monthly CSVs (e.g. April 25) have 17 extra Qualtrics metadata columns,
 // so columns are matched by header name, not position.
-// SchemaRenameMap and FinalColumnOrder are placeholders until SD-16 is final.
+// Source names are aligned with the saved sample; integration happens in ActivityStaging.
 
 let
 
-    SourceFolderPath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source",
-    Source = Folder.Files(SourceFolderPath),
+    SourceFolderPath = pSourceFolder,
+    Source = PreparedFiles,
 
     QualtricsFiles = Table.SelectRows(Source, each
         Text.StartsWith([Name], "Qualtrics RAW Data", Comparer.OrdinalIgnoreCase)
@@ -52,11 +53,12 @@ let
         {"Learner Types: - Selected Choice", "LearnerTypes"}
     },
 
-    KeepColumns = List.Transform(SchemaRenameMap, each _{0}),
+    KeepColumns = List.Transform(SchemaRenameMap, each _{0}) & {"SourceRecordId", "Athletic Training Cases - Selected Choice"},
 
     TransformFile = (monthLabel as text, tbl as table) as table =>
         let
-            presentColumns = Table.ColumnNames(tbl),
+            presentColumns = if Table.HasColumns(tbl, "SourceRecordId") then Table.ColumnNames(tbl)
+                else error "Prepared Qualtrics SourceRecordId is missing. Run prepare_prototype_inputs.py first.",
 
             metadataColumnsPresent = List.Intersect({presentColumns, QualtricsMetadataColumns}),
             withoutMetadata = Table.RemoveColumns(tbl, metadataColumnsPresent, MissingField.Ignore),
@@ -78,17 +80,17 @@ let
 
     TypedNumberOfParticipants = Table.TransformColumns(
         Renamed,
-        {"NumberOfParticipants", each try Number.From(_) otherwise null, type nullable number}
+        {"NumberOfParticipants", each try Number.From(_, "en-US") otherwise null, type nullable number}
     ),
 
     TypedScheduledHours = Table.TransformColumns(
         TypedNumberOfParticipants,
-        {"ScheduledHours", each try Number.From(_) otherwise null, type nullable number}
+        {"ScheduledHours", each try Number.From(_, "en-US") otherwise null, type nullable number}
     ),
 
     TypedSessionDate = Table.TransformColumns(
         TypedScheduledHours,
-        {"SessionDate", each try Date.From(_) otherwise null, type nullable date}
+        {"SessionDate", each try Date.From(_, "en-US") otherwise null, type nullable date}
     ),
 
     TextColumnsTrimmedAndNulled = Table.TransformColumns(
@@ -119,7 +121,7 @@ let
     FinalColumnOrder = {
         "DateKey", "SessionDate", "Source Month", "SimulationBranch", "OperatorSimTech",
         "SessionStartTime", "ScheduledHours", "SimulationRoomNumber", "ManikinUsed",
-        "NumberOfParticipants", "Department", "NursingCourseNumber", "LearnerTypes"
+        "NumberOfParticipants", "Department", "NursingCourseNumber", "LearnerTypes", "SourceRecordId", "Athletic Training Cases - Selected Choice"
     },
 
     FinalOutput = Table.ReorderColumns(AddDateKey, FinalColumnOrder)

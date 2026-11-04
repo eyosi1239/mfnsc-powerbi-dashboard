@@ -1,7 +1,8 @@
+// Prototype: reads only prepared inputs. Legacy transform rules retained.
 // SD-26: Bookings exports, one row per attendee; VR stays available for comparison.
 let
-    SourceFolderPath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source",
-    RefreshDateTime = DateTime.FixedLocalNow(),
+    SourceFolderPath = pSourceFolder,
+    RefreshDateTime = pRefreshDateTime,
 
     NormalizeText = (value as nullable text) as nullable text =>
         if value = null then null else
@@ -15,10 +16,10 @@ let
 
     RequiredColumns = {
         "Date Time", "Customer Name", "Customer Email", "Staff Name", "Service",
-        "Location", "Duration (mins.)", "Event Type", "Booking Id"
+        "Location", "Duration (mins.)", "Event Type", "Booking Id", "LearnerKey"
     },
 
-    Source = Folder.Files(SourceFolderPath),
+    Source = PreparedFiles,
     ExportFiles = Table.Sort(Table.SelectRows(Source, each
         Text.StartsWith([Name], "BookingsReportingData", Comparer.OrdinalIgnoreCase)
         and Text.Lower([Extension]) = ".tsv"
@@ -46,7 +47,7 @@ let
         {"Booking Id", "BookingId"}
     },
     Renamed = Table.RenameColumns(Combined, SchemaRenameMap),
-    TextColumns = {"LearnerName", "LearnerEmail", "StaffNamesRaw", "ServiceRaw", "LocationCode", "BookingEventType", "BookingId"},
+    TextColumns = {"LearnerKey", "LearnerName", "LearnerEmail", "StaffNamesRaw", "ServiceRaw", "LocationCode", "BookingEventType", "BookingId"},
     TextColumnsNormalized = Table.TransformColumns(Renamed,
         List.Transform(TextColumns, each {_, NormalizeText, type nullable text})
     ),
@@ -168,7 +169,7 @@ let
         if [SessionDateTime] = null then null else [SessionDateTime] > RefreshDateTime, type nullable logical),
     AddCountsTowardMetrics = Table.AddColumn(AddIsFuture, "CountsTowardMetrics", each
         [SessionDateTime] <> null and [DurationHours] <> null and [DurationHours] >= 0
-        and [IsFuture] = false and not [IsVR] and not [IsAdministrativeBlock] and not [IsTestBooking]
+        and [IsFuture] = false and not [IsAdministrativeBlock] and not [IsTestBooking]
         and [ServiceKey] <> null and [ServiceKey] <> 14, type logical),
     AddAttemptNumber = Table.AddColumn(AddCountsTowardMetrics, "AttemptNumber", each null, Int64.Type),
     AddProgram = Table.AddColumn(AddAttemptNumber, "Program", each
@@ -186,13 +187,13 @@ let
     FinalColumnOrder = {
         "ActivityId", "SourceSystem", "SourceRecordId", "DateKey", "SessionDate", "SessionDateTime",
         "ServiceKey", "ActivityType", "ServiceDetail", "Program", "CourseNumber",
-        "ParticipantCount", "DurationHours", "IsLearner", "IsFuture", "CountsTowardMetrics",
+        "LearnerKey", "ParticipantCount", "DurationHours", "IsLearner", "IsFuture", "CountsTowardMetrics",
         "IsVR", "IsTestingSession", "IsAdministrativeBlock", "IsTestBooking",
         "AttemptNumber", "BookingId", "LearnerName", "LearnerEmail", "StudentName",
         "ActivityName", "ActivitySubType", "FacilitatorNames", "EquipmentResourceNames",
         "LocationCode", "BookingEventType", "SourceFile", "SourceRowNumber", "AttendeeOrdinal"
     },
-    FinalOutput = Table.Sort(Table.SelectColumns(ParsedColumnsTyped, FinalColumnOrder),
-        {{"SourceFile", Order.Ascending}, {"SourceRowNumber", Order.Ascending}})
+    FinalOutput = Table.RemoveColumns(Table.Sort(Table.SelectColumns(ParsedColumnsTyped, FinalColumnOrder),
+        {{"SourceFile", Order.Ascending}, {"SourceRowNumber", Order.Ascending}}), {"LearnerName", "LearnerEmail", "StudentName"})
 in
     FinalOutput
