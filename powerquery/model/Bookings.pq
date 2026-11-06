@@ -1,7 +1,7 @@
-// SD-26: Bookings exports, one row per attendee; VR stays available for comparison.
+// Direct raw SharePoint exports. Original identities and booking IDs are retained.
+// SD-26: One row per attendee; eligible VR rows contribute to headline metrics.
 let
-    SourceFolderPath = "/Users/eyosiaseshetie/Desktop/Project/mfnsc-powerbi-dashboard/Sample source",
-    RefreshDateTime = DateTime.FixedLocalNow(),
+    RefreshDateTime = pRefreshDateTime,
 
     NormalizeText = (value as nullable text) as nullable text =>
         if value = null then null else
@@ -18,9 +18,9 @@ let
         "Location", "Duration (mins.)", "Event Type", "Booking Id"
     },
 
-    Source = Folder.Files(SourceFolderPath),
+    Source = SourceFiles,
     ExportFiles = Table.Sort(Table.SelectRows(Source, each
-        Text.StartsWith([Name], "BookingsReportingData", Comparer.OrdinalIgnoreCase)
+        [InputSource] = "Bookings"
         and Text.Lower([Extension]) = ".tsv"
     ), {{"Folder Path", Order.Ascending}, {"Name", Order.Ascending}}),
 
@@ -35,7 +35,7 @@ let
 
     ReadFiles = Table.AddColumn(ExportFiles, "Data", each ReadExport([Content], [Name])),
     Combined = if Table.IsEmpty(ExportFiles) then
-        error "No BookingsReportingData TSV exports found in SourceFolderPath."
+        error "Upload a Bookings TSV export to raw/Bookings, then refresh."
         else Table.Combine(ReadFiles[Data]),
 
     SchemaRenameMap = {
@@ -46,11 +46,26 @@ let
         {"Booking Id", "BookingId"}
     },
     Renamed = Table.RenameColumns(Combined, SchemaRenameMap),
-    TextColumns = {"LearnerName", "LearnerEmail", "StaffNamesRaw", "ServiceRaw", "LocationCode", "BookingEventType", "BookingId"},
-    TextColumnsNormalized = Table.TransformColumns(Renamed,
+    WithLearnerKey = Table.AddColumn(Renamed, "LearnerKey", each
+        if NormalizeText([LearnerEmail]) = null then null else Text.Lower(Text.Trim([LearnerEmail])), type nullable text),
+    TextColumns = {"LearnerKey", "LearnerName", "LearnerEmail", "StaffNamesRaw", "ServiceRaw", "LocationCode", "BookingEventType", "BookingId"},
+    TextColumnsNormalized = Table.TransformColumns(WithLearnerKey,
         List.Transform(TextColumns, each {_, NormalizeText, type nullable text})
     ),
-    TypedColumns = Table.TransformColumns(TextColumnsNormalized, {
+    BookingFiles = Table.Group(TextColumnsNormalized, {"BookingId"}, {
+        {"Files", each List.Distinct([SourceFile]), type list}
+    }),
+    Overlaps = Table.SelectRows(BookingFiles, each List.Count([Files]) > 1),
+    CheckedExports = if Table.IsEmpty(TextColumnsNormalized) then
+        error "The Bookings exports have no attendee rows. Upload a populated export, then refresh."
+        else if List.Contains(TextColumnsNormalized[BookingId], null) then
+        error "A Bookings row has no Booking Id. Correct or replace its export, then refresh."
+        else if not Table.IsEmpty(Overlaps) then
+            error Error.Record("Overlapping Bookings exports",
+                "The same bookings appear in multiple files. Move superseded exports to archive outside raw/Bookings, keep one complete version of each period, then refresh.",
+                [Files = Text.Combine(List.Sort(List.Distinct(List.Combine(Overlaps[Files]))), ", ")])
+        else TextColumnsNormalized,
+    TypedColumns = Table.TransformColumns(CheckedExports, {
         {"SessionDateTime", each try DateTime.FromText(_, "en-US") otherwise null, type nullable datetime},
         {"DurationMinutes", each try Int64.From(Number.FromText(_, "en-US")) otherwise null, Int64.Type}
     }),
@@ -168,7 +183,7 @@ let
         if [SessionDateTime] = null then null else [SessionDateTime] > RefreshDateTime, type nullable logical),
     AddCountsTowardMetrics = Table.AddColumn(AddIsFuture, "CountsTowardMetrics", each
         [SessionDateTime] <> null and [DurationHours] <> null and [DurationHours] >= 0
-        and [IsFuture] = false and not [IsVR] and not [IsAdministrativeBlock] and not [IsTestBooking]
+        and [IsFuture] = false and not [IsAdministrativeBlock] and not [IsTestBooking]
         and [ServiceKey] <> null and [ServiceKey] <> 14, type logical),
     AddAttemptNumber = Table.AddColumn(AddCountsTowardMetrics, "AttemptNumber", each null, Int64.Type),
     AddProgram = Table.AddColumn(AddAttemptNumber, "Program", each
@@ -186,7 +201,7 @@ let
     FinalColumnOrder = {
         "ActivityId", "SourceSystem", "SourceRecordId", "DateKey", "SessionDate", "SessionDateTime",
         "ServiceKey", "ActivityType", "ServiceDetail", "Program", "CourseNumber",
-        "ParticipantCount", "DurationHours", "IsLearner", "IsFuture", "CountsTowardMetrics",
+        "LearnerKey", "ParticipantCount", "DurationHours", "IsLearner", "IsFuture", "CountsTowardMetrics",
         "IsVR", "IsTestingSession", "IsAdministrativeBlock", "IsTestBooking",
         "AttemptNumber", "BookingId", "LearnerName", "LearnerEmail", "StudentName",
         "ActivityName", "ActivitySubType", "FacilitatorNames", "EquipmentResourceNames",
