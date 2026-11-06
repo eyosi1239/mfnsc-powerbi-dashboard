@@ -1,15 +1,14 @@
 # MFNSC simulation-center model
 
 **Bookings supplies VR encounters and scheduled hours. UbiSim is validation
-only; Qualtrics supplies group sessions without individual learner identities.**
+only for now; Qualtrics supplies group sessions without individual learner identities.**
 
 The model reads raw exports directly from three SharePoint folders. Megan uploads
-new exports or replaces superseded ones, then refreshes Power BI. No Python,
-pseudonymization key, prepared files or manifest is required for that workflow.
+new exports or replaces superseded ones. No automatic pulling yet.
 
-Start with [the model and refresh guide](docs/review-bookings-model.md) for the
-initial test files, folder settings, overlap errors, relationships and measures.
-Power Query refresh, DAX execution and report rendering still need runtime testing.
+This is partial validation: Power BI rejected the fact-to-facilitator
+relationship because of a uniqueness error. Its cause remains unresolved despite
+the passing query checks. Relationship and DAX validation are not complete.
 
 ```text
 SharePoint raw/Bookings, raw/Qualtrics, raw/UbiSim
@@ -27,12 +26,35 @@ code. Install the generated `output/powerquery/IntegratedModel.pq` and its eleve
 configure relationships, publish a report or trigger refresh. Megan never needs
 to run it. Normal data refreshes reuse the installed queries.
 
+Name the container query `IntegratedModel` and disable its load. Enable load for
+the eleven reference queries. Create each definition in `dax/measures.dax` as a
+separate measure; the builder does not install measures or relationships.
+
+The intended relationships are active, one-to-many, with single-direction
+filtering from the first table to the second:
+
+| One side | Many side |
+|---|---|
+| DimDate[DateKey] | FactActivity[DateKey] |
+| DimProgram[ProgramKey] | FactActivity[ProgramKey] |
+| DimService[ServiceKey] | FactActivity[ServiceKey] |
+| DimLearner[LearnerKey] | FactActivity[LearnerKey] |
+| FactActivity[ActivityId] | BookingsActivityFacilitators[ActivityId] |
+| DimFacilitator[FacilitatorName] | BookingsActivityFacilitators[FacilitatorName] |
+| FactActivity[ActivityId] | BookingsActivityResources[ActivityId] |
+| DimEquipmentResource[EquipmentResourceName] | BookingsActivityResources[EquipmentResourceName] |
+
+**Some of this relationship was rejected I am still trying to find out why. The fact-to-facilator relathionship because of uniquness error this shouldn't be happening because the activityId is unique. also e** 
+
 Source folders are configured in the builder. The initial test cutoff remains
 **2026-10-28 00:00**, source-local, for comparison with the existing baseline.
 It is a reporting eligibility cutoff, not an automatically advancing clock or
 refresh schedule. Confirm the production cutoff/timezone policy before scheduling.
 
-Names, normalized emails and original source identifiers are no longer
-pseudonymized. Raw data stays in SharePoint; data files and generated artifacts
-stay out of Git. The separate full model/report draft and recovery backups remain
-under ignored `output/` and are not part of this review branch.
+Qualtrics and Bookings are not reconciled against each other: combined totals
+require confirmation that their eligible activity does not overlap. Scheduled
+hours are not attendance, and participant encounters are not unique learners.
+Academic terms are manually configured in `TermCalendar.pq`; `DimDate.pq` also
+has a July 31, 2027 mapping boundary. Both need maintenance for future terms.
+Older schema and data-quality documents describe historical designs and results.
+
