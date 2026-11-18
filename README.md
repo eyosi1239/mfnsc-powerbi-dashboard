@@ -17,7 +17,7 @@ SharePoint raw/Bookings, raw/Qualtrics, raw/UbiSim
 
 powerquery/model/                  maintained M queries
 scripts/build_model_bundle.py      developer-only query packaging
-dax/measures.dax                   headline and validation measures
+dax/measures/                      one DAX measure per file
 ```
 
 Developers run `python3 scripts/build_model_bundle.py` when changing the query
@@ -27,8 +27,19 @@ configure relationships, publish a report or trigger refresh. Megan never needs
 to run it. Normal data refreshes reuse the installed queries.
 
 Name the container query `IntegratedModel` and disable its load. Enable load for
-the eleven reference queries. Create each definition in `dax/measures.dax` as a
-separate measure; the builder does not install measures or relationships.
+the eleven reference queries. The three files in `dax/measures/` contain the
+measures for the planned visuals. In Power BI, select `FactActivity` >
+**New measure**, then paste one file's contents. These are DAX measures, not
+Power Query queries. The builder does not install measures or relationships.
+
+Use `Scheduled Contact Hours (Provisional)` for a monthly contact-hours trend,
+`Eligible Activity Rows` by `DimService[Service]` or `DimProgram[ProgramCourse]`
+for activity-type/program counts, and `Qualtrics Participant Encounters` for
+the learner-count trend. The learner count is Qualtrics participants per
+session summed across sessions, not unique people. Eligible Bookings are
+included in contact hours and activity counts; UbiSim is excluded by the
+eligibility logic. Use `DimDate[YearMonth]` on time axes and sort it by
+`DimDate[YearMonthSort]`.
 
 The intended relationships are active, one-to-many, with single-direction
 filtering from the first table to the second:
@@ -57,4 +68,3 @@ hours are not attendance, and participant encounters are not unique learners.
 Academic terms are manually configured in `TermCalendar.pq`; `DimDate.pq` also
 has a July 31, 2027 mapping boundary. Both need maintenance for future terms.
 Older schema and data-quality documents describe historical designs and results.
-

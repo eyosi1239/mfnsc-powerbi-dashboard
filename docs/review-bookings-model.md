@@ -111,9 +111,11 @@ transformations/lookup tables are bundled, not independently loaded.
 | `SourceCoverage.pq` | Refresh-time counts/date coverage/missing inputs/cutoff; disconnected from slicers. |
 | `ModelChecks.pq` | Duplicate/orphan key checks, bridge integrity and zero UbiSim headline contributors. |
 
-`dax/measures.dax` contains eighteen reporting/diagnostic measures. The developer-only
+`dax/measures/` contains the three measures used by the planned visuals, one
+per `.dax` file. Create each separately on `FactActivity` using **New measure**
+and the file's contents. These are DAX measures, not Power Query queries. The developer-only
 `scripts/build_model_bundle.py` packages the M definitions and table references;
-it does not execute queries, create relationships/visuals or deploy anything.
+it does not execute queries, create measures, relationships/visuals or deploy anything.
 
 Source names/emails remain available in the internal Bookings/UbiSim queries.
 Normalized email is exposed as `LearnerKey` in the existing fact/learner tables;
@@ -157,15 +159,17 @@ YearMonth by YearMonthSort, Term by TermSortOrder and Service by SortOrder.
 SourceCoverage and ModelChecks stay disconnected. Hide technical keys and raw
 numeric inputs from routine visual authoring; do not add bidirectional filters.
 
-Create the definitions in `dax/measures.dax` separately on FactActivity. Core
-measures filter eligibility inside the calculation. Do not add a report-wide
-eligibility filter: it would hide UbiSim validation evidence.
+Create the definitions in `dax/measures/` separately on FactActivity. Contact
+hours and activity counts include eligible Bookings and Qualtrics rows; the
+learner-count visual uses Qualtrics participant encounters only. Qualtrics
+participant encounters count participation per session, not unique people.
+UbiSim remains excluded by `CountsTowardMetrics`. Do not add a report-wide
+eligibility filter.
 
-Encounters count repeat participation; unique learners count eligible identified
-Bookings keys. Qualtrics supplies no individual participant identities. Scheduled
-hours are not attendance. Staff assigned hours are not additive across staff.
-Service/program mappings, terms and Bookings customers being learners remain
-provisional. No room utilization or unmatched-booking/no-show claim is supported.
+Scheduled hours are not attendance. Staff assigned hours are not additive
+across staff. Service/program mappings, terms and Bookings customers being
+learners remain provisional. No room utilization or unmatched-booking/no-show
+claim is supported.
 
 ## Acceptance before deployment
 
