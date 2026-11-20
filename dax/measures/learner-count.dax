@@ -1,0 +1,6 @@
+Learner Count =
+CALCULATE (
+    DISTINCTCOUNT ( FactActivity[LearnerKey] ),
+    KEEPFILTERS ( FactActivity[CountsTowardMetrics] = TRUE () ),
+    KEEPFILTERS ( FactActivity[LearnerKey] <> BLANK () )
+)

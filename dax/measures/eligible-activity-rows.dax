@@ -1,5 +1,0 @@
-Eligible Activity Rows =
-CALCULATE (
-    COUNTROWS ( FactActivity ),
-    KEEPFILTERS ( FactActivity[CountsTowardMetrics] = TRUE () )
-)

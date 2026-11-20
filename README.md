@@ -32,7 +32,8 @@ measures for the planned visuals. In Power BI, select `FactActivity` >
 **New measure**, then paste one file's contents. These are DAX measures, not
 Power Query queries. The builder does not install measures or relationships.
 
-Use `Scheduled Contact Hours (Provisional)` for a monthly contact-hours trend,
+Use `Contact Hours` for total contact hours in the current filter context (for
+example, use `DimDate[YearMonth]` for a monthly trend),
 `Eligible Activity Rows` by `DimService[Service]` or `DimProgram[ProgramCourse]`
 for activity-type/program counts, and `Qualtrics Participant Encounters` for
 the learner-count trend. The learner count is Qualtrics participants per
