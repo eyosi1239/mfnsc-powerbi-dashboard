@@ -27,7 +27,7 @@ configure relationships, publish a report or trigger refresh. Megan never needs
 to run it. Normal data refreshes reuse the installed queries.
 
 Name the container query `IntegratedModel` and disable its load. Enable load for
-the eleven reference queries. The three files in `dax/measures/` contain the
+the eleven reference queries. The two files in `dax/measures/` contain the
 measures for the planned visuals. In Power BI, select `FactActivity` >
 **New measure**, then paste one file's contents. These are DAX measures, not
 Power Query queries. The builder does not install measures or relationships.
