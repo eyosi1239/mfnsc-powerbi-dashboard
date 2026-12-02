@@ -1,11 +1,13 @@
 let
     DuplicateCount = (t as table, columns as list) as number => Table.RowCount(t) - Table.RowCount(Table.Distinct(t, columns)),
+    ModelActivityKeys = Table.TransformColumns(Table.SelectColumns(FactActivity, {"ActivityId"}),
+        {{"ActivityId", each Text.Upper(Text.TrimEnd(_), "en-US"), type text}}),
     Orphans = (key as text, dimension as table) as number =>
         Table.RowCount(Table.NestedJoin(Table.SelectRows(FactActivity, each Record.Field(_, key) <> null),
             {key}, dimension, {key}, "Missing", JoinKind.LeftAnti)),
     Checks = #table(type table [Check = text, Failures = Int64.Type], {
         {"UbiSim rows contributing to headlines", Table.RowCount(Table.SelectRows(FactActivity, each [SourceSystem] = "UbiSim" and [CountsTowardMetrics]))},
-        {"Duplicate activity IDs", DuplicateCount(FactActivity, {"ActivityId"})},
+        {"Duplicate activity IDs (case-insensitive)", DuplicateCount(ModelActivityKeys, {"ActivityId"})},
         {"Duplicate date keys", DuplicateCount(DimDate, {"DateKey"})},
         {"Duplicate program keys", DuplicateCount(DimProgram, {"ProgramKey"})},
         {"Duplicate service keys", DuplicateCount(DimService, {"ServiceKey"})},

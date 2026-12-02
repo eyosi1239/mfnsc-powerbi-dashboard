@@ -169,7 +169,7 @@ let
     AddSourceRecordId = Table.AddColumn(IndexedAttendees, "SourceRecordId", each
         if [BookingId] = null then error "A Bookings row has no Booking Id."
         else [BookingId] & "|" & Text.From([AttendeeOrdinal], "en-US"), type text),
-    AddActivityId = Table.AddColumn(AddSourceRecordId, "ActivityId", each "Bookings|" & [SourceRecordId], type text),
+    AddActivityId = Table.AddColumn(AddSourceRecordId, "ActivityId", each ActivityKey("Bookings", [SourceRecordId]), type text),
     AddSourceSystem = Table.AddColumn(AddActivityId, "SourceSystem", each "Bookings", type text),
     AddSessionDate = Table.AddColumn(AddSourceSystem, "SessionDate", each
         if [SessionDateTime] = null then null else DateTime.Date([SessionDateTime]), type nullable date),

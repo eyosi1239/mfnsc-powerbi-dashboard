@@ -16,9 +16,12 @@ let
         ParticipantCount = nullable number, DurationHours = nullable number,
         IsLearner = logical, IsFuture = logical, IsVR = logical,
         AttemptNumber = nullable number, BookingId = nullable text,
-        RoomLabel = nullable text, DurationBasis = text, MappingNeedsReview = logical],
+        RoomLabel = nullable text, DurationBasis = text, MappingNeedsReview = logical,
+        SurveyFinished = nullable logical, SurveyProgressPercent = nullable number,
+        SurveyResponseType = nullable text, SurveyCompletionStatus = text,
+        IsUnfinishedSurvey = logical, IsSurveyPreview = logical],
     Q = Table.FromRecords(List.Transform(Table.ToRecords(Qualtrics), (r) => [
-        ActivityId = "Qualtrics|" & r[SourceRecordId], SourceSystem = "Qualtrics", SourceRecordId = r[SourceRecordId],
+        ActivityId = ActivityKey("Qualtrics", r[SourceRecordId]), SourceSystem = "Qualtrics", SourceRecordId = r[SourceRecordId],
         DateKey = r[DateKey], SessionDate = r[SessionDate], SessionDateTime = null,
         ServiceKey = if r[Department] = "Dietetics" then 6 else 5,
         Program = ProgramName(Clean(r[Department])), CourseNumber = Clean(r[NursingCourseNumber]),
@@ -28,20 +31,25 @@ let
         ParticipantCount = r[NumberOfParticipants], DurationHours = r[ScheduledHours], IsLearner = true,
         IsFuture = r[SessionDate] <> null and r[SessionDate] > Date.From(pRefreshDateTime), IsVR = false,
         AttemptNumber = null, BookingId = null, RoomLabel = r[SimulationRoomNumber],
-        DurationBasis = "Scheduled group session", MappingNeedsReview = true
+        DurationBasis = "Scheduled group session", MappingNeedsReview = true,
+        SurveyFinished = r[SurveyFinished], SurveyProgressPercent = r[SurveyProgressPercent],
+        SurveyResponseType = r[SurveyResponseType], SurveyCompletionStatus = r[SurveyCompletionStatus],
+        IsUnfinishedSurvey = r[IsUnfinishedSurvey], IsSurveyPreview = r[IsSurveyPreview]
     ]), Common),
     UNormalized = Table.TransformColumns(Ubisim, {{"ScenarioName", Clean, type nullable text}}),
     UJoined = Table.NestedJoin(UNormalized, {"ScenarioName"}, ServiceMap, {"ScenarioName"}, "Map", JoinKind.LeftOuter),
     UExpanded = Table.ExpandTableColumn(UJoined, "Map", {"ServiceKey"}, {"MappedServiceKey"}),
     U = Table.FromRecords(List.Transform(Table.ToRecords(UExpanded), (r) => [
-        ActivityId = "UbiSim|" & r[SourceRecordId], SourceSystem = "UbiSim", SourceRecordId = r[SourceRecordId],
+        ActivityId = ActivityKey("UbiSim", r[SourceRecordId]), SourceSystem = "UbiSim", SourceRecordId = r[SourceRecordId],
         DateKey = r[DateKey], SessionDate = r[SessionDate], SessionDateTime = r[SessionDateTime],
         ServiceKey = if r[MappedServiceKey] = null then 4 else r[MappedServiceKey],
         Program = "Nursing – Undergraduate (PLP)", CourseNumber = null, LearnerKey = r[LearnerKey],
         ServiceDetail = r[ScenarioName], ParticipantCount = 1, DurationHours = r[DurationHours], IsLearner = r[IsLearner],
         IsFuture = r[SessionDateTime] <> null and r[SessionDateTime] > pRefreshDateTime, IsVR = true,
         AttemptNumber = r[AttemptNumber], BookingId = null, RoomLabel = null,
-        DurationBasis = "Recorded VR attempt", MappingNeedsReview = true
+        DurationBasis = "Recorded VR attempt", MappingNeedsReview = true,
+        SurveyFinished = null, SurveyProgressPercent = null, SurveyResponseType = null,
+        SurveyCompletionStatus = "Not applicable", IsUnfinishedSurvey = false, IsSurveyPreview = false
     ]), Common),
     B = Table.FromRecords(List.Transform(Table.ToRecords(Bookings), (r) => [
         ActivityId = r[ActivityId], SourceSystem = r[SourceSystem], SourceRecordId = r[SourceRecordId],
@@ -50,7 +58,9 @@ let
         LearnerKey = r[LearnerKey], ServiceDetail = r[ServiceDetail], ParticipantCount = r[ParticipantCount],
         DurationHours = r[DurationHours], IsLearner = r[IsLearner], IsFuture = r[IsFuture] = true,
         IsVR = r[IsVR], AttemptNumber = null, BookingId = r[BookingId], RoomLabel = r[LocationCode],
-        DurationBasis = "Scheduled attendee place", MappingNeedsReview = true
+        DurationBasis = "Scheduled attendee place", MappingNeedsReview = true,
+        SurveyFinished = null, SurveyProgressPercent = null, SurveyResponseType = null,
+        SurveyCompletionStatus = "Not applicable", IsUnfinishedSurvey = false, IsSurveyPreview = false
     ]), Common),
     Combined = Table.Combine({Q, U, B}, Common),
     AddProgramKey = Table.AddColumn(Combined, "ProgramKey", each ProgramKey([Program], [CourseNumber]), type text),
@@ -70,7 +80,9 @@ let
     Eligible = Table.AddColumn(Reasons, "CountsTowardMetrics", each [ExclusionReason] = null, type logical),
     MissingInputs = Table.AddColumn(Eligible, "MissingContactInputs", each [DurationHours] = null or [ParticipantCount] = null, type logical),
     MissingDate = Table.AddColumn(MissingInputs, "MissingDate", each [SessionDate] = null, type logical),
-    Validated = if Table.RowCount(MissingDate) <> Table.RowCount(Table.Distinct(MissingDate, {"ActivityId"}))
-        then error "Duplicate ActivityId: review overlapping exports before loading." else MissingDate
+    ModelKeys = Table.TransformColumns(Table.SelectColumns(MissingDate, {"ActivityId"}),
+        {{"ActivityId", each Text.Upper(Text.TrimEnd(_), "en-US"), type text}}),
+    Validated = if Table.RowCount(ModelKeys) <> Table.RowCount(Table.Distinct(ModelKeys))
+        then error "Duplicate ActivityId under case-insensitive comparison: review overlapping exports before loading." else MissingDate
 in
     Validated

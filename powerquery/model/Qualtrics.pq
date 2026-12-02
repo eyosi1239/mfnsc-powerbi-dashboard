@@ -1,8 +1,7 @@
 // Direct raw SharePoint exports; provenance preserved; explicit US source date parsing.
 // SD-17: Qualtrics "Sim Setup Info" ingest + transform.
-// Some monthly CSVs (e.g. April 25) have 17 extra Qualtrics metadata columns,
-// so columns are matched by header name, not position.
-// Source names are aligned with the saved sample; integration happens in ActivityStaging.
+// Only direct CSV exports are accepted. Header normalization lives in ReadQualtricsExport.
+// Unfinished responses remain available; completion metadata reaches FactActivity.
 
 let
 
@@ -14,13 +13,10 @@ let
     ),
 
     PromoteEachFile = Table.AddColumn(QualtricsFiles, "PromotedData", each
-        Table.PromoteHeaders(
-            Csv.Document([Content], [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-            [PromoteAllScalars = true]
-        )
+        ReadQualtricsExport([Content], [Name])
     ),
 
-    // "Qualtrics RAW Data(Mar 25).csv" -> "Mar 25".
+    // Legacy provenance label only, not the response period of a cumulative export.
     WithMonth = Table.AddColumn(PromoteEachFile, "MonthLabel", each
         try Text.BetweenDelimiters([Name], "(", ")") otherwise [Name], type text
     ),
@@ -45,6 +41,8 @@ let
     },
 
     KeepColumns = List.Transform(SchemaRenameMap, each _{0}) & {"Athletic Training Cases - Selected Choice"},
+    SurveyColumns = {"SurveyFinished", "SurveyProgressPercent", "SurveyResponseType",
+        "SurveyCompletionStatus", "IsUnfinishedSurvey", "IsSurveyPreview"},
 
     TransformFile = (monthLabel as text, fileName as text, tbl as table) as table =>
         let
@@ -58,10 +56,11 @@ let
             identified = Table.AddColumn(indexed, "SourceRecordId", each
                 let rid = Record.FieldOrDefault(_, "Response ID", null)
                 in if rid = null or Text.Trim(rid) = ""
-                    then "row|" & fileName & "|" & Text.From([SourceRowNumber], "en-US")
+                    then error Error.Record("Missing Qualtrics response ID",
+                        "A direct-export response has no Response ID. Review or replace the export.", [File = fileName, Row = [SourceRowNumber]])
                     else "response|" & Text.Trim(rid), type text),
-            // Optional questions may be absent in older months. Keep original responses in SharePoint.
-            surveyColumnsOnly = Table.SelectColumns(identified, KeepColumns & {"SourceRecordId"}, MissingField.UseNull),
+            // Optional questions can be absent. Completion fields were validated by the reader.
+            surveyColumnsOnly = Table.SelectColumns(identified, KeepColumns & SurveyColumns & {"SourceRecordId"}, MissingField.UseNull),
             signature = Table.AddColumn(surveyColumnsOnly, "RowSignature", each
                 Text.FromBinary(Json.FromValue(Record.ToList(Record.SelectFields(_, KeepColumns)))), type text),
             provenance = Table.AddColumn(signature, "SourceFile", each fileName, type text),
@@ -73,7 +72,7 @@ let
         TransformFile([MonthLabel], [Name], [PromotedData])
     ),
 
-    AllMonthsCombined = Table.Combine(TransformedFiles[TransformedData], KeepColumns & {"SourceRecordId", "RowSignature", "SourceFile", "Source Month"}),
+    AllMonthsCombined = Table.Combine(TransformedFiles[TransformedData], KeepColumns & SurveyColumns & {"SourceRecordId", "RowSignature", "SourceFile", "Source Month"}),
 
     Renamed = Table.RenameColumns(AllMonthsCombined, SchemaRenameMap, MissingField.Ignore),
 
@@ -105,12 +104,9 @@ let
         }
     ),
 
-    // Drops the hand-added subtotal rows at the bottom of Feb/Mar (no date or session details).
-    // Real sessions with an unreadable date are kept and show up with a blank DateKey.
-    SessionRowsOnly = Table.SelectRows(TextColumnsTrimmedAndNulled, each not (
-        [SessionDate] = null and [SimulationBranch] = null and [OperatorSimTech] = null
-        and [Department] = null and [NursingCourseNumber] = null
-    )),
+    // Direct exports contain responses, not spreadsheet subtotals. Preserve unfinished
+    // responses even when all session descriptors are missing.
+    SessionRowsOnly = TextColumnsTrimmedAndNulled,
 
     ResponseIds = Table.SelectRows(SessionRowsOnly, each Text.StartsWith([SourceRecordId], "response|")),
     DuplicateResponses = Table.SelectRows(Table.Group(ResponseIds, {"SourceRecordId"}, {
@@ -135,7 +131,8 @@ let
     FinalColumnOrder = {
         "DateKey", "SessionDate", "Source Month", "SimulationBranch", "OperatorSimTech",
         "SessionStartTime", "ScheduledHours", "SimulationRoomNumber", "ManikinUsed",
-        "NumberOfParticipants", "Department", "NursingCourseNumber", "LearnerTypes", "SourceRecordId", "Athletic Training Cases - Selected Choice", "SourceFile"
+        "NumberOfParticipants", "Department", "NursingCourseNumber", "LearnerTypes", "SourceRecordId", "Athletic Training Cases - Selected Choice", "SourceFile",
+        "SurveyFinished", "SurveyProgressPercent", "SurveyResponseType", "SurveyCompletionStatus", "IsUnfinishedSurvey", "IsSurveyPreview"
     },
 
     FinalOutput = Table.SelectColumns(AddDateKey, FinalColumnOrder)

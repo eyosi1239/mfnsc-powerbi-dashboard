@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 QUERY_DIR = ROOT / 'powerquery/model'
-ORDER = ['SourceFiles', 'Qualtrics', 'Ubisim', 'Bookings', 'DimService', 'ServiceMap', 'TermCalendar',
+ORDER = ['ActivityKey', 'AcademicTermsForYear', 'SourceFiles', 'ReadQualtricsExport', 'Qualtrics', 'Ubisim', 'Bookings', 'DimService', 'ServiceMap', 'TermCalendar',
          'ActivityStaging', 'FactActivity', 'DimProgram', 'DimLearner', 'DimDate',
          'BookingsActivityFacilitators', 'BookingsActivityResources', 'DimFacilitator',
          'DimEquipmentResource', 'SourceCoverage', 'ModelChecks']
@@ -25,6 +25,8 @@ let
     // Source timezone/DST interpretation must be confirmed before cloud scheduling.
     pRefreshDateTime = #datetime(2026, 10, 28, 0, 0, 0),
 '''
+    settings = (QUERY_DIR / 'CalendarSettings.pq').read_text().strip()
+    header += '    pCalendarSettings =\n' + '\n'.join('        ' + line for line in settings.splitlines()) + ',\n'
     definitions = []
     for name in ORDER:
         source = (QUERY_DIR / (name + '.pq')).read_text().strip()
