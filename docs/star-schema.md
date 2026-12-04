@@ -141,7 +141,7 @@ One row per calendar day, covering the full range of all sources (currently 2024
 | `Year` | integer | | calendar year |
 | `MonthNumber` | integer | | 1–12 |
 | `MonthName` | text | | `Jan` … `Dec` (sort by `MonthNumber`) |
-| `YearMonth` | text | | `yyyy-MM` |
+| `YearMonth` | text | | `yyyy/MM` |
 | `AcademicYear` | text | | from `TermCalendar` (§6), e.g. `2025-26` |
 | `Semester` | text | | `Fall` / `Spring` / `Summer`, from `TermCalendar` |
 | `Term` | text | | e.g. `Fall 2025`, from `TermCalendar` |
