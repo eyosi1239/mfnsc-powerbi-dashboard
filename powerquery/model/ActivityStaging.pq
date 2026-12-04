@@ -66,13 +66,22 @@ let
     AddProgramKey = Table.AddColumn(Combined, "ProgramKey", each ProgramKey([Program], [CourseNumber]), type text),
     AddService = Table.NestedJoin(AddProgramKey, {"ServiceKey"}, DimService, {"ServiceKey"}, "Service", JoinKind.LeftOuter),
     Expanded = Table.ExpandTableColumn(AddService, "Service", {"IsReportable"}),
-    Reasons = Table.AddColumn(Expanded, "ExclusionReason", each
+    Quality = Table.AddColumn(Expanded, "Quality", each AssessMetricInputs([SessionDate], [ParticipantCount], [DurationHours],
+        ReportingWindow[StartDate], ReportingWindow[EndDate], pReviewMaxParticipants, pReviewMaxDurationHours), type record),
+    QualityExpanded = Table.ExpandRecordColumn(Quality, "Quality", {"IsWithinReportingWindow", "DateQualityIssue",
+        "ParticipantCountQualityIssue", "DurationQualityIssue", "HasDataQualityIssue", "DataQualityIssues"}),
+    // All rows remain auditable by SessionDate; only in-window dates link to DimDate.
+    WithoutDateKey = Table.RemoveColumns(QualityExpanded, {"DateKey", "IsFuture"}),
+    ReportingDateKey = Table.AddColumn(WithoutDateKey, "DateKey", each
+        if [IsWithinReportingWindow] then Date.ToText([SessionDate], "yyyyMMdd") else null, type nullable text),
+    FutureFlag = Table.AddColumn(ReportingDateKey, "IsFuture", each
+        [SessionDate] <> null and [SessionDate] > ReportingWindow[EndDate], type logical),
+    Reasons = Table.AddColumn(FutureFlag, "ExclusionReason", each
         if [SourceSystem] = "UbiSim" then "Validation only — Bookings authoritative"
         else if not [IsLearner] then "Non-learner role"
         else if [ServiceKey] = 0 then "Unmapped service"
         else if [IsReportable] <> true then "Excluded service / pending decision"
-        else if [IsFuture] then "Future activity"
-        else if [SourceSystem] <> "Qualtrics" and [SessionDate] = null then "Invalid date"
+        else if not [IsWithinReportingWindow] then [DateQualityIssue]
         else if [DurationHours] <> null and [DurationHours] < 0 then "Invalid duration"
         else if [ParticipantCount] <> null and ([ParticipantCount] < 0 or Number.RoundDown([ParticipantCount]) <> [ParticipantCount]) then "Invalid participant count"
         else if [SourceSystem] <> "Qualtrics" and [DurationHours] = null then "Missing duration"

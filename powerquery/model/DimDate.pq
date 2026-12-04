@@ -1,7 +1,6 @@
 let
-    Dates = List.RemoveNulls(FactActivity[SessionDate]) & {Date.From(pRefreshDateTime)},
-    Start = Date.StartOfYear(List.Min(Dates)),
-    End = Date.EndOfYear(List.Max(Dates)),
+    Start = ReportingWindow[StartDate],
+    End = ReportingWindow[EndDate],
     Base = Table.FromColumns({List.Dates(Start, Duration.Days(End - Start) + 1, #duration(1, 0, 0, 0))}, type table [Date = date]),
     Key = Table.AddColumn(Base, "DateKey", each Date.ToText([Date], "yyyyMMdd"), type text),
     Year = Table.AddColumn(Key, "Year", each Date.Year([Date]), Int64.Type),

@@ -1,7 +1,6 @@
 let
-    Dates = List.RemoveNulls(FactActivity[SessionDate]) & {Date.From(pRefreshDateTime)},
-    FirstYear = Date.Year(List.Min(Dates)),
-    LastYear = Date.Year(List.Max(Dates)),
+    FirstYear = Date.Year(ReportingWindow[StartDate]),
+    LastYear = Date.Year(ReportingWindow[EndDate]),
     Overrides = pCalendarSettings[Overrides],
     InvalidOverrides = List.Select(Overrides, each not List.Contains({"Spring", "Summer", "Fall"}, [Semester])
         or [Year] < 1 or [Year] > 9999 or Number.RoundDown([Year]) <> [Year]),

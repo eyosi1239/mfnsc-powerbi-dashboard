@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 QUERY_DIR = ROOT / 'powerquery/model'
-ORDER = ['ActivityKey', 'AcademicTermsForYear', 'SourceFiles', 'ReadQualtricsExport', 'Qualtrics', 'Ubisim', 'Bookings', 'DimService', 'ServiceMap', 'TermCalendar',
+ORDER = ['AssessMetricInputs', 'ActivityKey', 'AcademicTermsForYear', 'SourceFiles', 'ReadQualtricsExport', 'Qualtrics', 'Ubisim', 'Bookings', 'DimService', 'ServiceMap', 'TermCalendar',
          'ActivityStaging', 'FactActivity', 'DimProgram', 'DimLearner', 'DimDate',
          'BookingsActivityFacilitators', 'BookingsActivityResources', 'DimFacilitator',
          'DimEquipmentResource', 'SourceCoverage', 'ModelChecks']
@@ -21,9 +21,17 @@ let
     pBookingsFolderUrl = pSiteUrl & "/Shared Documents/Simulation_Dashboard_Data/raw/Bookings/",
     pQualtricsFolderUrl = pSiteUrl & "/Shared Documents/Simulation_Dashboard_Data/raw/Qualtrics/",
     pUbiSimFolderUrl = pSiteUrl & "/Shared Documents/Simulation_Dashboard_Data/raw/UbiSim/",
-    // Frozen comparison cutoff. Set an explicit center-local cutoff for each release.
-    // Source timezone/DST interpretation must be confirmed before cloud scheduling.
-    pRefreshDateTime = #datetime(2026, 10, 28, 0, 0, 0),
+    // Automatic UTC refresh clock, fixed within each query evaluation.
+    // Date-only window includes the entire refresh date. No source timezone conversion.
+    pRefreshDateTime = DateTimeZone.RemoveZone(DateTimeZone.FixedUtcNow()),
+    pReportingStartDate = #date(2024, 1, 1),
+    pReportingEndDate = Date.From(pRefreshDateTime),
+    // Review-only thresholds; null disables the upper-bound warning.
+    pReviewMaxParticipants = null,
+    pReviewMaxDurationHours = 24,
+    ReportingWindow = if pReportingStartDate > pReportingEndDate
+        then error "Reporting start date is after the refresh date."
+        else [StartDate = pReportingStartDate, EndDate = pReportingEndDate],
 '''
     settings = (QUERY_DIR / 'CalendarSettings.pq').read_text().strip()
     header += '    pCalendarSettings =\n' + '\n'.join('        ' + line for line in settings.splitlines()) + ',\n'
