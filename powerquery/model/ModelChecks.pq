@@ -7,6 +7,8 @@ let
             {key}, dimension, {key}, "Missing", JoinKind.LeftAnti)),
     Checks = #table(type table [Check = text, Failures = Int64.Type], {
         {"UbiSim rows contributing to headlines", Table.RowCount(Table.SelectRows(FactActivity, each [SourceSystem] = "UbiSim" and [CountsTowardMetrics]))},
+        {"Out-of-window or undated rows contributing to headlines", Table.RowCount(Table.SelectRows(FactActivity, each [CountsTowardMetrics] and not [IsWithinReportingWindow]))},
+        {"Excluded dates with a calendar key", Table.RowCount(Table.SelectRows(FactActivity, each not [IsWithinReportingWindow] and [DateKey] <> null))},
         {"Duplicate activity IDs (case-insensitive)", DuplicateCount(ModelActivityKeys, {"ActivityId"})},
         {"Duplicate date keys", DuplicateCount(DimDate, {"DateKey"})},
         {"Duplicate program keys", DuplicateCount(DimProgram, {"ProgramKey"})},
