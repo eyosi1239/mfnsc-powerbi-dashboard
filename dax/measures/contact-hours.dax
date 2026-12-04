@@ -1,0 +1,5 @@
+Contact Hours =
+CALCULATE (
+    SUMX ( FactActivity, FactActivity[DurationHours] * FactActivity[ParticipantCount] ),
+    KEEPFILTERS ( FactActivity[CountsTowardMetrics] = TRUE () )
+)

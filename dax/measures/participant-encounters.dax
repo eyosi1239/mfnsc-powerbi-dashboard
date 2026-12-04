@@ -1,0 +1,5 @@
+Learner Encounters =
+CALCULATE (
+    SUM ( FactActivity[ParticipantCount] ),
+    KEEPFILTERS ( FactActivity[CountsTowardMetrics] = TRUE () )
+)
